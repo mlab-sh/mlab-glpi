@@ -13,7 +13,8 @@ $eq = function ($a, $b) {
 };
 
 $eq(M::ecosystem('Debian GNU/Linux 12 (bookworm)'), 'Debian:12');
-$eq(M::ecosystem('Ubuntu 22.04.3 LTS'), 'Ubuntu:22.04');
+$eq(M::ecosystem('Ubuntu 22.04.3 LTS'), 'Ubuntu:22.04:LTS');
+$eq(M::ecosystem('Ubuntu 23.10'), 'Ubuntu:23.10');
 $eq(M::ecosystem('Alpine Linux v3.18'), 'Alpine:v3.18');
 $eq(M::ecosystem('Rocky Linux 9.3 (Blue Onyx)'), 'Rocky Linux:9');
 $eq(M::ecosystem('AlmaLinux 9.4 (Seafoam Ocelot)'), 'AlmaLinux:9');

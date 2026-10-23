@@ -15,7 +15,8 @@ final class Matcher
     {
         $patterns = [
             '/debian\D*(\d+)/i'                => fn($m) => "Debian:{$m[1]}",
-            '/ubuntu\D*(\d+\.\d+)/i'           => fn($m) => "Ubuntu:{$m[1]}",
+            // OSV keys LTS releases (even year, .04) as "Ubuntu:22.04:LTS"; "Ubuntu:22.04" matches nothing
+            '/ubuntu\D*((\d+)\.(\d+))/i'       => fn($m) => "Ubuntu:{$m[1]}" . ($m[2] % 2 === 0 && $m[3] === '04' ? ':LTS' : ''),
             '/alpine\D*(\d+\.\d+)/i'           => fn($m) => "Alpine:v{$m[1]}",
             '/rocky\D*(\d+)/i'                 => fn($m) => "Rocky Linux:{$m[1]}",
             '/alma\D*(\d+)/i'                  => fn($m) => "AlmaLinux:{$m[1]}",

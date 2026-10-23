@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Push fake glpi-agent inventories to GLPI native inventory. Usage: python3 seed/seed.py [http://localhost:8080]"""
-import json, sys, urllib.request, uuid
+"""Demo data, never against production: push fake glpi-agent inventories. Usage: python3 seed/seed.py [https://localhost]"""
+import json, ssl, sys, urllib.request, uuid
 
-GLPI = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080").rstrip("/")
+GLPI = (sys.argv[1] if len(sys.argv) > 1 else "https://localhost").rstrip("/")
+# Caddy serves localhost with its own internal CA
+CTX = ssl._create_unverified_context() if "://localhost" in GLPI else None
 
 WIN11 = {"name": "Windows", "full_name": "Microsoft Windows 11 Professionnel", "version": "23H2", "arch": "64-bit", "kernel_name": "MSWin32", "kernel_version": "10.0.22631"}
 WIN10 = {"name": "Windows", "full_name": "Microsoft Windows 10 Entreprise", "version": "22H2", "arch": "64-bit", "kernel_name": "MSWin32", "kernel_version": "10.0.19045"}
@@ -71,7 +73,7 @@ for name, (os_, softs) in MACHINES.items():
     }
     req = urllib.request.Request(f"{GLPI}/Inventory", json.dumps(inv).encode(), {"Content-Type": "application/json", "User-Agent": "GLPI-Agent_v1.11"})
     try:
-        with urllib.request.urlopen(req) as r:
+        with urllib.request.urlopen(req, context=CTX) as r:
             print(name, r.status, r.read()[:120].decode(errors="replace"))
     except urllib.error.HTTPError as e:
         print(name, e.code, e.read()[:400].decode(errors="replace"))

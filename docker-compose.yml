@@ -1,32 +1,54 @@
+name: mlab-glpi
+
 services:
+  caddy:
+    image: caddy:2.10.2
+    restart: unless-stopped
+    depends_on: [glpi]
+    environment:
+      GLPI_DOMAIN: ${GLPI_DOMAIN:?GLPI_DOMAIN missing in .env}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+
+  glpi:
+    build: .
+    image: mlab-glpi:latest
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      GLPI_DOMAIN: ${GLPI_DOMAIN:?GLPI_DOMAIN missing in .env}
+      GLPI_DB_HOST: db
+      GLPI_DB_PORT: 3306
+      GLPI_DB_NAME: glpi
+      GLPI_DB_USER: glpi
+      GLPI_DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD missing in .env}
+      TZ: ${TZ:-Europe/Paris}
+    volumes: [glpi:/var/glpi]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost/"]
+      interval: 30s
+      start_period: 5m
+      retries: 3
+
   db:
     image: mariadb:11.4
+    restart: unless-stopped
     environment:
-      MARIADB_ROOT_PASSWORD: glpi
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?DB_ROOT_PASSWORD missing in .env}
       MARIADB_DATABASE: glpi
       MARIADB_USER: glpi
-      MARIADB_PASSWORD: glpi
+      MARIADB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD missing in .env}
+      TZ: ${TZ:-Europe/Paris}
     volumes: [db:/var/lib/mysql]
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
       retries: 30
 
-  glpi:
-    image: glpi/glpi:11.0.9
-    depends_on:
-      db: {condition: service_healthy}
-    environment:
-      GLPI_DB_HOST: db
-      GLPI_DB_PORT: 3306
-      GLPI_DB_NAME: glpi
-      GLPI_DB_USER: glpi
-      GLPI_DB_PASSWORD: glpi
-    ports: ["8080:80"]
-    volumes:
-      - glpi:/var/glpi
-      - ./plugin/mlabvuln:/var/www/glpi/plugins/mlabvuln
-
 volumes:
-  db:
+  caddy:
   glpi:
+  db:

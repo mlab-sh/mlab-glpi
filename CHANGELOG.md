@@ -1,0 +1,22 @@
+# Changelog
+
+## 0.2.0
+
+### Plugin
+- Ubuntu: LTS releases are now queried as `Ubuntu:22.04:LTS`. Since vuln.mlab.sh switched to local
+  matching (2.4.0), `Ubuntu:22.04` returned nothing, so Ubuntu servers looked clean. Fixed on the
+  next rescan of each version (24 h by default, or "Rescan everything").
+- vuln.mlab.sh `/api/v1` routes answer HTTP 200 even on failure (`{"error": ...}`). Those responses
+  are now treated as an outage (previous results kept) instead of an empty result; only
+  `CVE not found` means "unknown CVE".
+- CVE without a KEV due date: no more PHP warning.
+
+### Deployment
+- Production stack: dedicated image (plugin built in, installed and upgraded on startup),
+  Caddy in front (Let's Encrypt HTTPS, HSTS), secrets in `.env`, MariaDB not exposed,
+  `Secure` cookies, automatic restart, healthcheck.
+- GitHub CI: lint, tests, image build, release archive on `v*` tags.
+- README rewritten as an installation and operations guide, with screenshots.
+
+## 0.1.0
+- First release.

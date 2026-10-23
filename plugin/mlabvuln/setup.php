@@ -5,7 +5,7 @@ use GlpiPlugin\Mlabvuln\Cve;
 use GlpiPlugin\Mlabvuln\Dashboard;
 use GlpiPlugin\Mlabvuln\Finding;
 
-define('PLUGIN_MLABVULN_VERSION', '0.1.0');
+define('PLUGIN_MLABVULN_VERSION', '0.2.0');
 
 function plugin_version_mlabvuln(): array
 {

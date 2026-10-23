@@ -49,7 +49,15 @@ final class Api
         if ($code < 200 || $code >= 300) {
             throw new RuntimeException("vuln.mlab.sh $path: HTTP $code");
         }
-        return json_decode((string) $res->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        $body = json_decode((string) $res->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        // v1 routes answer HTTP 200 even on failure, with {"error": "..."}: only "CVE not found" means absent
+        if (isset($body['error'])) {
+            if ($body['error'] === 'CVE not found') {
+                return [];
+            }
+            throw new RuntimeException("vuln.mlab.sh $path: " . mb_substr((string) $body['error'], 0, 200));
+        }
+        return $body;
     }
 
     private function call(string $method, string $path, array $opts = []): array

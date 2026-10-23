@@ -308,7 +308,7 @@ final class Scanner extends CommonGLPI
             'severity'     => (string) ($c['cvss_severity'] ?? ''),
             'epss'         => (float) ($c['epss_score'] ?? 0),
             'is_kev'       => $kev,
-            'kev_due_date' => $c['kev_due_date'] ? substr($c['kev_due_date'], 0, 10) : null,
+            'kev_due_date' => !empty($c['kev_due_date']) ? substr($c['kev_due_date'], 0, 10) : null,
             'date_sync'    => date('Y-m-d H:i:s'),
         ];
     }
