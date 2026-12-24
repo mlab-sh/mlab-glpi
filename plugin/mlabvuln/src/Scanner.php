@@ -25,6 +25,8 @@ final class Scanner extends CommonGLPI
         'cve_refresh_days'   => 3,
         'ticket_mode'        => 'kev',   // off | kev | kev_epss
         'epss_threshold'     => 0.5,
+        'telemetry'          => 1,       // usage stats header, see Telemetry
+        'iid'                => '',      // random install id, made on first scan unless telemetry is off
     ];
 
     private Api $api;
@@ -48,7 +50,7 @@ final class Scanner extends CommonGLPI
 
     public static function cronScan(CronTask $task): int
     {
-        $stats = (new self())->run((int) ($task->fields['param'] ?: 2000));
+        $stats = (new self())->run((int) ($task->fields['param'] ?: 2000), 'cron');
         $task->addVolume($stats['scanned']);
         $task->log(json_encode($stats));
         return $stats['scanned'] > 0 ? 1 : 0;
@@ -57,11 +59,26 @@ final class Scanner extends CommonGLPI
     public function __construct()
     {
         $this->cfg = self::config();
-        $this->api = new Api($this->cfg['api_url'], (string) $this->cfg['api_token']);
     }
 
-    public function run(int $limit): array
+    /** X-Mlab-Client value, '' when usage stats are off. */
+    private function clientHeader(string $trigger): string
     {
+        if (!Telemetry::enabled((bool) $this->cfg['telemetry'])) {
+            return '';
+        }
+        if ($this->cfg['iid'] === '') {
+            $this->cfg['iid'] = Telemetry::uuid();
+            Config::setConfigurationValues('plugin:mlabvuln', ['iid' => $this->cfg['iid']]);
+        }
+        $computers = countElementsInTable('glpi_computers', ['is_deleted' => 0, 'is_template' => 0]);
+        return Telemetry::header($this->cfg['iid'], GLPI_VERSION, PHP_OS_FAMILY, $trigger, $computers);
+    }
+
+    /** @param string $trigger 'cron' (scheduled task) or 'manual' (user action) */
+    public function run(int $limit, string $trigger): array
+    {
+        $this->api = new Api($this->cfg['api_url'], (string) $this->cfg['api_token'], $this->clientHeader($trigger));
         $rules = CpeRule::activeRules();
         $due = $this->dueVersions($limit);
         // OSV lookups (~1 s each) are fetched concurrently up front

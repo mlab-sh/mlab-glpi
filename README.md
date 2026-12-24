@@ -141,6 +141,7 @@ General > System > Proxy**, used by the plugin).
 | Refresh EPSS / KEV | 3 days | Updates scores and the "actively exploited" status. |
 | Automatic tickets | KEV only | `Disabled`, `KEV only` or `KEV + EPSS ≥ threshold`. |
 | EPSS threshold | 0.5 | Used by the `KEV + EPSS` mode. |
+| Usage stats | on | Sends basic usage stats to vuln.mlab.sh, see [Usage stats](#usage-stats). |
 
 Tickets are created in the entity of the affected computers: set up your business rules
 (**Administration > Rules > Business rules for tickets**) to assign them to the right group.
@@ -295,6 +296,36 @@ an outage is never shown as "no vulnerabilities". The version is retried on the 
 One scan per software **version**, not per computer: 1,000 endpoints running the same Chrome = 1 call.
 API calls run in parallel (8 concurrent), 429 responses are honoured (`Retry-After`).
 
+### Usage stats
+
+Every API request carries `User-Agent: mlab-glpi/<version>`. By default, requests to vuln.mlab.sh
+also carry one `X-Mlab-Client` header. It adds no extra request and is never sent to another host:
+
+```
+X-Mlab-Client: v=1; iid=5b0c0f0e-6a0e-4c55-9a53-0f3f0c1d2e3f; host=glpi/11.0.14; os=linux; trigger=cron; fleet=51-500
+```
+
+| Field | Content |
+|---|---|
+| `v` | Version of the header format. |
+| `iid` | Random installation id, created on the first scan and stored in the plugin configuration. Not derived from the server, a user or an account. |
+| `host` | GLPI version. |
+| `os` | Operating system of the GLPI server: `linux`, `windows` or `darwin`. |
+| `trigger` | `cron` (scheduled task) or `manual` ("Scan now" button). |
+| `fleet` | Number of computers as a range: `1-50`, `51-500`, `501-5000` or `5000+`. Never the exact number. |
+
+Names of computers, users, entities or organizations are never sent. These stats are not anonymous:
+vuln.mlab.sh also logs the IP address of the caller, and an API token belongs to an account.
+
+To turn them off, either is enough:
+
+- untick the usage stats box in **Setup > Plugins > mlab vuln**;
+- set `MLAB_TELEMETRY=0` (or `false`, `off`, `no`) in the environment. Option A: in `.env`, then
+  `docker compose up -d`. Option B: for both the web server (PHP-FPM: `env[MLAB_TELEMETRY] = 0` in
+  the pool) and the cron (`MLAB_TELEMETRY=0` at the top of the crontab).
+
+The `X-Mlab-Client` header is then not sent and no id is created. The `User-Agent` stays.
+
 ### Benchmarks (load fleet: 5,000 computers, 3,000 software, 272k installations)
 
 | Operation | Time |
@@ -333,7 +364,7 @@ servers). **Never against a production instance.**
 Tests (no GLPI needed):
 
 ```bash
-docker run --rm -v "$PWD/plugin/mlabvuln":/p -w /p --entrypoint php glpi/glpi:11.0.9 tests/check.php
+docker run --rm -v "$PWD/plugin/mlabvuln":/p -w /p --entrypoint php glpi/glpi:11.0.14 tests/check.php
 ```
 
 **Releasing**: bump `PLUGIN_MLABVULN_VERSION` in `plugin/mlabvuln/setup.php` and

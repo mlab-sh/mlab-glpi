@@ -18,6 +18,7 @@ if (isset($_POST['save'])) {
         'cve_refresh_days'   => max(1, (int) $_POST['cve_refresh_days']),
         'ticket_mode'        => in_array($_POST['ticket_mode'], ['off', 'kev', 'kev_epss'], true) ? $_POST['ticket_mode'] : 'kev',
         'epss_threshold'     => min(1, max(0, (float) $_POST['epss_threshold'])),
+        'telemetry'          => empty($_POST['telemetry']) ? 0 : 1,
     ];
     // blank field = keep the current token
     if (!empty($_POST['clear_token'])) {
@@ -38,7 +39,7 @@ if (isset($_POST['rescan'])) {
 }
 if (isset($_POST['run'])) {
     set_time_limit(600);
-    $stats = (new Scanner())->run(100);
+    $stats = (new Scanner())->run(100, 'manual');
     Session::addMessageAfterRedirect(htmlescape('Scan : ' . json_encode($stats)));
     Html::back();
 }
@@ -57,6 +58,7 @@ foreach ($modes as $k => $v) {
 $token_state = $cfg['api_token'] !== ''
     ? '<span class="badge bg-success text-white">configuré</span> <label class="ms-2"><input type="checkbox" name="clear_token" value="1"> supprimer</label>'
     : '<span class="badge bg-secondary text-white">aucun, quotas anonymes</span>';
+$telemetry = $cfg['telemetry'] ? 'checked' : '';
 $token = Session::getNewCSRFToken();
 echo <<<HTML
 <div class="container-fluid"><div class="card"><div class="card-body">
@@ -70,6 +72,8 @@ echo <<<HTML
 {$field('cve_refresh_days', 'Rafraîchir EPSS/KEV (jours)')}
 <div class="mb-3 col-md-4"><label class="form-label">Tickets automatiques</label><select class="form-select" name="ticket_mode">$options</select></div>
 {$field('epss_threshold', 'Seuil EPSS (0 à 1)', 'number', 'step="0.01" min="0" max="1"')}
+<div class="mb-3 col-12"><label class="form-check"><input class="form-check-input" type="checkbox" name="telemetry" value="1" $telemetry>
+<span class="form-check-label">Envoyer des statistiques d'usage à vuln.mlab.sh : identifiant d'installation aléatoire, version de GLPI, système du serveur, déclencheur du scan (tâche ou manuel), taille du parc par tranche. Aucun nom de machine, d'entité ou d'organisation.</span></label></div>
 </div><button class="btn btn-primary" name="save" value="1">Enregistrer</button></form>
 <hr>
 HTML;

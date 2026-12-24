@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Plugin
+- Usage stats: requests to vuln.mlab.sh carry an `X-Mlab-Client` header (random installation id, GLPI
+  version, server OS, scan trigger, fleet size as a range). On by default; turn it off in the plugin
+  settings or with `MLAB_TELEMETRY=0`. Details in the README, "Usage stats".
+
+### Deployment
+- GLPI 11.0.9 to 11.0.14 and Caddy 2.10.2 to 2.11.9 (security fixes).
+
 ## 0.2.0
 
 ### Plugin

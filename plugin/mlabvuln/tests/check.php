@@ -2,8 +2,10 @@
 
 // php plugin/mlabvuln/tests/check.php
 require __DIR__ . '/../src/Matcher.php';
+require __DIR__ . '/../src/Telemetry.php';
 
 use GlpiPlugin\Mlabvuln\Matcher as M;
+use GlpiPlugin\Mlabvuln\Telemetry as T;
 
 
 $eq = function ($a, $b) {
@@ -39,5 +41,29 @@ $eq(M::cpeMatches($both, 'google', 'chrome', '99.0'), false);
 $eq(M::priority(true, 0.0, 0.0), 'critical');
 $eq(M::priority(false, 0.5, 5.0), 'high');
 $eq(M::priority(false, 0.0, 7.5), 'medium');
+
+foreach ([0 => '', 1 => '1-50', 50 => '1-50', 51 => '51-500', 500 => '51-500', 501 => '501-5000', 5000 => '501-5000', 5001 => '5000+'] as $n => $range) {
+    $eq(T::fleet($n), $range);
+}
+$id = T::uuid();
+$eq(preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/', $id), 1);
+$eq($id === T::uuid(), false);
+$eq(T::header($id, '11.0.14', 'Linux', 'cron', 1234), "v=1; iid=$id; host=glpi/11.0.14; os=linux; trigger=cron; fleet=501-5000");
+$eq(T::header('', '', 'Solaris', 'manual', 0), 'v=1; trigger=manual'); // unknown = left out
+$eq(T::header('', "11.0; x=é\r\nA: b", 'Linux', 'cron', 1), 'v=1; host=glpi/11.0--x-----A--b; os=linux; trigger=cron; fleet=1-50');
+$long = str_repeat('a', 999);
+$eq(strlen(T::header($long, $long, 'Windows', $long, 9999)) <= 512, true);
+$eq(preg_match('~iid=a{64};~', T::header($long, '', '', '', 1)), 1);
+
+putenv('MLAB_TELEMETRY');
+$eq([T::enabled(true), T::enabled(false)], [true, false]);
+foreach (['0', 'false', 'OFF', 'No'] as $v) {
+    putenv("MLAB_TELEMETRY=$v");
+    $eq(T::enabled(true), false);
+}
+foreach (['', '1'] as $v) {
+    putenv("MLAB_TELEMETRY=$v");
+    $eq([T::enabled(true), T::enabled(false)], [true, false]);
+}
 
 echo "ok\n";

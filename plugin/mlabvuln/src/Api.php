@@ -2,7 +2,10 @@
 
 namespace GlpiPlugin\Mlabvuln;
 
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
 use GuzzleHttp\Pool;
+use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use RuntimeException;
 use Throwable;
@@ -18,13 +21,21 @@ final class Api
 
     private \GuzzleHttp\Client $http;
 
-    public function __construct(private string $base, string $token = '')
+    public function __construct(private string $base, string $token = '', string $client = '')
     {
         $headers = ['User-Agent' => 'mlab-glpi/' . PLUGIN_MLABVULN_VERSION, 'Accept' => 'application/json'];
         if ($token !== '') {
             $headers['Authorization'] = 'Bearer ' . $token;
         }
+        $stack = HandlerStack::create();
+        if ($client !== '') {
+            // checked on each request, redirects included: usage stats never go to another host
+            $stack->push(Middleware::mapRequest(fn(RequestInterface $r) => $r->getUri()->getHost() === Telemetry::HOST
+                ? $r->withHeader('X-Mlab-Client', $client)
+                : $r->withoutHeader('X-Mlab-Client')));
+        }
         $this->http = Toolbox::getGuzzleClient([
+            'handler'     => $stack,
             'timeout'     => 60,
             'http_errors' => false,
             // the API rejects default library user-agents (403)

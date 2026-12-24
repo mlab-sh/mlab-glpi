@@ -1,4 +1,4 @@
-FROM glpi/glpi:11.0.9
+FROM glpi/glpi:11.0.14
 
 USER root
 COPY plugin/mlabvuln /var/www/glpi/plugins/mlabvuln

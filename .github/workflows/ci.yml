@@ -10,7 +10,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     container:
-      image: glpi/glpi:11.0.9
+      image: glpi/glpi:11.0.14
       options: --user root
     steps:
       - uses: actions/checkout@v4
