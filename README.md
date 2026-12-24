@@ -298,7 +298,7 @@ docker compose up -d --build
 The container upgrades the GLPI database and the plugin on startup. To change the GLPI version,
 edit the `FROM` line of the `Dockerfile` (read the GLPI release notes first).
 Option B: replace the `plugins/mlabvuln` directory with the new archive, then run
-`bin/console plugin:install --force mlabvuln`.
+`bin/console plugin:install --force mlabvuln` and `bin/console plugin:activate mlabvuln`.
 
 ### Logs
 

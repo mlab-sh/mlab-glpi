@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.1
 
 ### Plugin
 - mlab.sh (optional, with an organization API key), see the README for permissions and plan limits:

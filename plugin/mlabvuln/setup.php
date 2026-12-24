@@ -6,7 +6,7 @@ use GlpiPlugin\Mlabvuln\Dashboard;
 use GlpiPlugin\Mlabvuln\Finding;
 use GlpiPlugin\Mlabvuln\TicketTab;
 
-define('PLUGIN_MLABVULN_VERSION', '0.2.0');
+define('PLUGIN_MLABVULN_VERSION', '1.0.1');
 
 function plugin_version_mlabvuln(): array
 {
