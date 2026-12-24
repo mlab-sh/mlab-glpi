@@ -7,7 +7,11 @@
   - new "mlab.sh" tab on tickets: checks the URLs, emails, IPs, hashes and domains of the ticket, result as a
     private follow-up;
   - the same tab declares the ticket as a security incident, with the linked items;
+  - the same tab analyses attachments: files on mlab.sh (private report by default), `.eml` emails read in GLPI;
+  - declared incidents are followed: phase, notification deadlines and conclusion come back to the ticket;
   - new `monitoring` task: opens tickets for the vulnerabilities found by mlab.sh monitoring. Off by default.
+- CVE tickets: a follow-up says when the CVE is on no computer any more, or when it comes back. The ticket can be
+  marked as solved automatically (setting, off by default).
 - Usage stats: requests to vuln.mlab.sh carry an `X-Mlab-Client` header (random installation id, GLPI
   version, server OS, scan trigger, fleet size as a range). On by default; turn it off in the plugin
   settings or with `MLAB_TELEMETRY=0`. Details in the README, "Usage stats".

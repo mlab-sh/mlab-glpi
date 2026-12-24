@@ -4,8 +4,10 @@
 require __DIR__ . '/../src/Matcher.php';
 require __DIR__ . '/../src/Telemetry.php';
 require __DIR__ . '/../src/Ioc.php';
+require __DIR__ . '/../src/Mail.php';
 
 use GlpiPlugin\Mlabvuln\Ioc;
+use GlpiPlugin\Mlabvuln\Mail;
 use GlpiPlugin\Mlabvuln\Matcher as M;
 use GlpiPlugin\Mlabvuln\Telemetry as T;
 
@@ -95,5 +97,24 @@ $eq(Ioc::extract('https://notacme.test/ https://x.acme.test/', ['acme.test']), [
 $eq(count(Ioc::extract(implode(' ', array_map(fn($i) => "https://h$i.example/", range(1, 500))))), Ioc::MAX);
 $eq(Ioc::encode('https://a.example/x,y;z'), 'https://a.example/x%2Cy%3Bz');
 $eq(Ioc::defang('https://a.example/'), 'hxxps://a[.]example/');
+
+$eml = implode("\r\n", [
+    'Authentication-Results: mx.corp.example; spf=fail smtp.mailfrom=evil.example;', "\tdkim=none; dmarc=fail",
+    'Authentication-Results: forged; spf=pass dkim=pass dmarc=pass',
+    'From: =?UTF-8?B?QmFucXVlIMOpdMOp?= <info@banque.example>', 'Reply-To: x@evil.example', 'Subject: =?iso-8859-1?Q?Facture_impay=E9e?=',
+    'Content-Type: multipart/mixed; boundary="a=b"', '', 'preamble',
+    '--a=b', 'Content-Type: multipart/alternative; boundary=zz', '',
+    '--zz', 'Content-Type: text/html; charset=utf-8', 'Content-Transfer-Encoding: quoted-printable', '', '<a href=3D"https://evil.example/pa=', 'y">ici</a>', '--zz--',
+    '--a=b', 'Content-Type: application/zip; name="facture.zip"', 'Content-Transfer-Encoding: base64', 'Content-Disposition: attachment; filename="facture.zip"', '', base64_encode('PK-test'), '--a=b',
+    'Content-Disposition: attachment; filename=note.txt', '', "ligne", '--a=b--', '',
+]);
+$m = Mail::read($eml);
+$eq([$m['from'], $m['reply_to'], $m['subject']], ['Banque été <info@banque.example>', 'x@evil.example', 'Facture impayée']);
+$eq($m['auth'], ['SPF' => 'fail', 'DKIM' => 'none', 'DMARC' => 'fail']);
+$eq($m['files'], ['facture.zip' => hash('sha256', 'PK-test'), 'note.txt' => hash('sha256', 'ligne')]);
+$eq(Ioc::extract($m['html']), ['https://evil.example/pay' => 'url']);
+$eq([Mail::domain($m['from']), Mail::domain('"a@b.example" <c@d.example>'), Mail::domain('')], ['banque.example', 'd.example', '']);
+$eq(Mail::read('')['files'], []);
+$eq(Mail::read("Subject: x\n\nhttps://plain.example/a")['subject'], 'x');
 
 echo "ok\n";

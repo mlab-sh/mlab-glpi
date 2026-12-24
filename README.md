@@ -141,6 +141,7 @@ General > System > Proxy**, used by the plugin).
 | Refresh EPSS / KEV | 3 days | Updates scores and the "actively exploited" status. |
 | Automatic tickets | KEV only | `Disabled`, `KEV only` or `KEV + EPSS ≥ threshold`. |
 | EPSS threshold | 0.5 | Used by the `KEV + EPSS` mode. |
+| Mark tickets as solved | off | Solves the ticket when its CVE is no longer on any computer, or when its mlab.sh incident is closed. Off: a private follow-up only. |
 | mlab.sh API key | none | Optional, turns on the [mlab.sh features](#mlabsh-tickets-incidents-monitoring). Not the same as the vuln.mlab.sh token. Stored encrypted with the GLPI key. |
 | Tickets for mlab.sh monitoring | Disabled | `Disabled`, `KEV only`, `KEV + critical` or `KEV + critical + high`. |
 | Usage stats | on | Sends basic usage stats to vuln.mlab.sh, see [Usage stats](#usage-stats). |
@@ -193,6 +194,8 @@ Where to look:
 - **Assets > Software > a software > Vulnerabilities tab**.
 - **Tools > Vulnerabilities**: every CVE in the fleet, sorted by priority, filterable and exportable; CVE page with the exposed computers.
 - **Assistance > Tickets**: one ticket per KEV CVE, affected computers linked, CISA due date as resolution date.
+- **When a CVE is fixed**: the ticket gets a private follow-up once the CVE is on no computer any more and the versions
+  installed since have been scanned. Another one is added, and the ticket reopened, if it comes back.
 - **Dashboard**: edit mode, add a card from the "mlab vuln" group.
 
 ![Automatic ticket for a KEV CVE: scores, affected software, fixed version, linked computers](demo/ticket.png)
@@ -212,20 +215,31 @@ the plugin settings, save, then click **Test the mlab.sh key**: it lists what th
 |---|---|---|
 | Check the indicators of a ticket | `scan.batch` | All. Reads what mlab.sh already knows, spends no quota. |
 | Look up unknown IPs (box to tick) | `scan.lookup` | All. Spends one IP lookup of the organization per IP, 10 at most per click. |
+| Analyse an attachment | `scan.file` | All. Spends one file scan per file mlab.sh does not know yet, 5 files at most per click. Free: 10 MiB, public reports only. Paid: 95 MiB, private reports. |
+| Email attachment (`.eml`) | `scan.batch` | All. Spends no quota. |
 | Declare an incident | `cases.write` | All. Open incidents at once: 1 (Free), 5 (Pro), 25 (Team), unlimited (Enterprise). |
+| Follow an incident | `cases.read` | All. |
 | Monitoring to tickets | `monitoring.read` | Team and Enterprise. |
 
 - **A ticket > mlab.sh tab > Check**: finds URLs, email addresses, public IPs, hashes and domains in the ticket
-  and its follow-ups (attachments are not read). The result is added as a private follow-up.
+  and its follow-ups. The result is added as a private follow-up.
   "Not checked" means mlab.sh has nothing on the value yet, not that it is safe.
+- **A ticket > mlab.sh tab > Analyse the attachments**: a ticked file is sent to mlab.sh and its report is added as a
+  private follow-up a few minutes later (`files` task, every 5 min). Images are not listed. An email (`.eml`) is read in GLPI:
+  sender, SPF / DKIM / DMARC results, links and hashes of its attachments. Outlook `.msg` files are sent like any other file.
 - **A ticket > mlab.sh tab > Declare an incident**: opens the incident on mlab.sh with its type, severity and the items
   linked to the ticket. One incident per ticket. An exercise does not count towards the plan limit.
+  The `incidents` task (every hour) then brings the phase, the notification deadlines and the conclusion back to the ticket,
+  and adds a line to the incident timeline when the ticket is solved or reopened. It stops once the incident is closed.
 - **Monitoring**: the `monitoring` task (every 6 h) opens one ticket in the root entity per vulnerability found on the domains and
   IPs monitored by mlab.sh, 20 at most per run, most urgent first. A closed ticket is not opened again.
 
 **What is sent to mlab.sh**: for a check, only the ticked indicators, never the text of the ticket. Addresses of GLPI
 users are left unticked. For an incident, what the form shows: title, summary, flags and names of the ticked items,
-plus the opening date of the ticket. Nothing is sent without a click, except the reads of the monitoring task.
+plus the opening date of the ticket. Then, when the ticket is solved or reopened, its number and that status.
+For an attachment, its hash first, then the file under a neutral name (`glpi-<id>.<extension>`) if mlab.sh does not know it.
+Reports are asked private; with the Free plan nothing is analysed unless you tick "public report". For an `.eml`, only its
+links, addresses (without those of GLPI users) and hashes. Nothing is sent without a click, except by the tasks above.
 
 The tab is shown to users of the standard interface who can add follow-ups and see private ones. Declaring an incident also
 needs the right to update the ticket.

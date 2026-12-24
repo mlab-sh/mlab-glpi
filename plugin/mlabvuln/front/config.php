@@ -21,6 +21,7 @@ if (isset($_POST['save'])) {
         'ticket_mode'        => in_array($_POST['ticket_mode'], ['off', 'kev', 'kev_epss'], true) ? $_POST['ticket_mode'] : 'kev',
         'epss_threshold'     => min(1, max(0, (float) $_POST['epss_threshold'])),
         'monitoring_mode'    => isset(Monitoring::MODES[$_POST['monitoring_mode'] ?? '']) ? $_POST['monitoring_mode'] : 'off',
+        'auto_solve'         => empty($_POST['auto_solve']) ? 0 : 1,
         'telemetry'          => empty($_POST['telemetry']) ? 0 : 1,
     ];
     // blank field = keep the current token
@@ -81,6 +82,10 @@ foreach (Monitoring::MODES as $k => $v) {
     $monitoring .= sprintf('<option value="%s" %s>%s</option>', $k, $cfg['monitoring_mode'] === $k ? 'selected' : '', htmlescape($v));
 }
 $monitoring_status = $cfg['monitoring_status'] !== '' ? 'Dernier passage : ' . htmlescape($cfg['monitoring_status']) : '';
+foreach (['files_error' => 'Pièces jointes', 'incidents_error' => 'Suivi des incidents'] as $k => $label) {
+    $monitoring_status .= $cfg[$k] !== '' ? '<br>' . htmlescape("$label, dernier échec : {$cfg[$k]}") : '';
+}
+$auto_solve = $cfg['auto_solve'] ? 'checked' : '';
 $telemetry = $cfg['telemetry'] ? 'checked' : '';
 $token = Session::getNewCSRFToken();
 echo <<<HTML
@@ -95,10 +100,11 @@ echo <<<HTML
 {$field('cve_refresh_days', 'Rafraîchir EPSS/KEV (jours)')}
 <div class="mb-3 col-md-4"><label class="form-label">Tickets automatiques</label><select class="form-select" name="ticket_mode">$options</select></div>
 {$field('epss_threshold', 'Seuil EPSS (0 à 1)', 'number', 'step="0.01" min="0" max="1"')}
+<div class="mb-3 col-12"><label class="form-check"><input class="form-check-input" type="checkbox" name="auto_solve" value="1" $auto_solve><span class="form-check-label">Passer le ticket en « Résolu » quand sa CVE n'est plus sur aucune machine, ou quand son incident mlab.sh est clos. Décoché : un suivi privé seulement.</span></label></div>
 <h3 class="col-12 mt-3">mlab.sh</h3>
 <div class="mb-3 col-md-8"><label class="form-label">Clé API mlab.sh, créée dans <a target="_blank" href="https://mlab.sh/orga/settings#api-keys">les réglages de l'organisation</a> $key_state</label>
 <input class="form-control" type="password" name="mlab_key" autocomplete="new-password" placeholder="laisser vide pour conserver la clé actuelle">
-<div class="form-text">Différente du token vuln.mlab.sh. Droits utiles : scan.batch (analyse des tickets), scan.lookup (IP inconnues), cases.write (incidents), monitoring.read (surveillance).</div></div>
+<div class="form-text">Différente du token vuln.mlab.sh. Droits utiles : scan.batch (analyse des tickets), scan.lookup (IP inconnues), scan.file (pièces jointes), cases.write et cases.read (incidents et leur suivi), monitoring.read (surveillance).</div></div>
 <div class="mb-3 col-md-4"><label class="form-label">Tickets pour la surveillance mlab.sh</label><select class="form-select" name="monitoring_mode">$monitoring</select>
 <div class="form-text">Plans Team et Enterprise. $monitoring_status</div></div>
 <div class="mb-3 col-12"><label class="form-check"><input class="form-check-input" type="checkbox" name="telemetry" value="1" $telemetry>

@@ -4,6 +4,7 @@ use GlpiPlugin\Mlabvuln\CpeRule;
 use GlpiPlugin\Mlabvuln\Cve;
 use GlpiPlugin\Mlabvuln\Monitoring;
 use GlpiPlugin\Mlabvuln\Scanner;
+use GlpiPlugin\Mlabvuln\Sync;
 
 const PLUGIN_MLABVULN_TABLES = [
     'glpi_plugin_mlabvuln_cves',
@@ -88,18 +89,24 @@ function plugin_mlabvuln_install(): bool
             plugin_mlabvuln_cves_id $fk,
             tickets_id $fk,
             PRIMARY KEY (id), UNIQUE KEY plugin_mlabvuln_cves_id (plugin_mlabvuln_cves_id)",
-        // mlab.sh object <-> ticket: "finding:<sha1>" (monitoring) or "incident:<ticket id>" (ref = incident uuid)
+        // plugin object <-> ticket, by itemkey:
+        // "finding:<sha1>" (monitoring), "incident:<ticket id>" (ref = incident uuid, state = last read, JSON),
+        // "file:<ticket id>:<document id>" (ref = sha256, state = time sent), "fixed:<cve row id>" (said to be fixed)
         'glpi_plugin_mlabvuln_links' => "
             id $pk,
             itemkey varchar(64) NOT NULL,
             ref varchar(255) NOT NULL DEFAULT '',
             tickets_id $fk,
+            state text,
             PRIMARY KEY (id), UNIQUE KEY itemkey (itemkey), KEY tickets_id (tickets_id)",
     ];
     foreach ($schema as $table => $cols) {
         if (!$DB->tableExists($table)) {
             $DB->doQuery("CREATE TABLE `$table` ($cols) $opts");
         }
+    }
+    if (!$DB->fieldExists('glpi_plugin_mlabvuln_links', 'state')) {
+        $DB->doQuery('ALTER TABLE glpi_plugin_mlabvuln_links ADD state text');
     }
 
     if (countElementsInTable('glpi_plugin_mlabvuln_cperules') === 0) {
@@ -133,6 +140,15 @@ function plugin_mlabvuln_install(): bool
     ]);
     CronTask::register(Monitoring::class, 'monitoring', 6 * HOUR_TIMESTAMP, [
         'comment' => 'Tickets pour les vulnérabilités surveillées par mlab.sh',
+        'mode'    => CronTask::MODE_EXTERNAL,
+    ]);
+    // both do nothing, not even a request, while no file or incident is being followed
+    CronTask::register(Sync::class, 'files', 5 * MINUTE_TIMESTAMP, [
+        'comment' => 'Résultats des fichiers envoyés à mlab.sh',
+        'mode'    => CronTask::MODE_EXTERNAL,
+    ]);
+    CronTask::register(Sync::class, 'incidents', HOUR_TIMESTAMP, [
+        'comment' => 'Suivi des incidents déclarés sur mlab.sh',
         'mode'    => CronTask::MODE_EXTERNAL,
     ]);
     return true;

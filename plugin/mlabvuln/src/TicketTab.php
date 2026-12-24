@@ -39,6 +39,7 @@ final class TicketTab extends CommonGLPI
         'financial'     => 'Entité financière (DORA)',
         'is_test'       => 'Exercice',
     ];
+    private const DEADLINES = ['sent' => 'Envoyée', 'waiting' => 'En attente', 'not_required' => 'Non requise', 'due' => 'À faire', 'overdue' => 'EN RETARD'];
     private const ASSET_KINDS = ['Computer' => 'host', 'NetworkEquipment' => 'network', 'Software' => 'service', 'Appliance' => 'service'];
 
     public static function getTypeName($nb = 0)
@@ -79,6 +80,7 @@ final class TicketTab extends CommonGLPI
             return false;
         }
         self::showIndicators($item);
+        self::showDocuments($item);
         if (self::canDeclare($item)) {
             self::showIncident($item);
         }
@@ -88,15 +90,30 @@ final class TicketTab extends CommonGLPI
     /** @return array<string, string> value => kind, from the ticket and its follow-ups */
     private static function indicators(Ticket $ticket): array
     {
-        global $DB, $CFG_GLPI;
+        global $DB;
         $text = $ticket->fields['name'] . "\n" . $ticket->fields['content'];
         foreach ($DB->request(['SELECT' => 'content', 'FROM' => 'glpi_itilfollowups', 'WHERE' => ['itemtype' => 'Ticket', 'items_id' => $ticket->getID()]]) as $f) {
             if (!str_contains($f['content'], self::NOTE)) {
                 $text .= "\n" . $f['content'];
             }
         }
-        $own = strtolower((string) parse_url($CFG_GLPI['url_base'] ?? '', PHP_URL_HOST));
-        return Ioc::extract($text, array_filter([$own, 'mlab.sh']));
+        return Ioc::extract($text, self::ownHosts());
+    }
+
+    public static function ownHosts(): array
+    {
+        global $CFG_GLPI;
+        return array_filter([strtolower((string) parse_url($CFG_GLPI['url_base'] ?? '', PHP_URL_HOST)), 'mlab.sh']);
+    }
+
+    /** Addresses of our own users among what was found. */
+    public static function ownEmails(array $found): array
+    {
+        global $DB;
+        $emails = array_keys($found, 'email');
+        return $emails ? array_map('strtolower', array_column(iterator_to_array($DB->request([
+            'SELECT' => 'email', 'FROM' => 'glpi_useremails', 'WHERE' => ['email' => $emails],
+        ])), 'email')) : [];
     }
 
     private static function form(Ticket $ticket, string $action, string $body, string $button): void
@@ -128,18 +145,13 @@ final class TicketTab extends CommonGLPI
 
     private static function showIndicators(Ticket $ticket): void
     {
-        global $DB;
         echo '<div class="card m-2"><div class="card-body"><h3>Vérifier les indicateurs du ticket</h3>';
         $found = self::indicators($ticket);
         if (!$found) {
-            echo '<p class="text-muted">Aucune URL, adresse e-mail, IP publique, empreinte ou domaine dans ce ticket. Les pièces jointes ne sont pas lues.</p></div></div>';
+            echo '<p class="text-muted">Aucune URL, adresse e-mail, IP publique, empreinte ou domaine dans le texte de ce ticket.</p></div></div>';
             return;
         }
-        // addresses of our own users: left unticked
-        $emails = array_keys($found, 'email');
-        $users = $emails ? array_map('strtolower', array_column(iterator_to_array($DB->request([
-            'SELECT' => 'email', 'FROM' => 'glpi_useremails', 'WHERE' => ['email' => $emails],
-        ])), 'email')) : [];
+        $users = self::ownEmails($found); // left unticked
         $body = '<p class="text-muted">Seules les lignes cochées sont envoyées à mlab.sh, jamais le texte du ticket. Le résultat est ajouté en suivi privé.</p>';
         foreach ($found as $value => $kind) {
             $value = (string) $value;
@@ -152,6 +164,27 @@ final class TicketTab extends CommonGLPI
             ));
         }
         self::form($ticket, 'analyze', $body, 'Vérifier sur mlab.sh');
+        echo '</div></div>';
+    }
+
+    private static function showDocuments(Ticket $ticket): void
+    {
+        $docs = Attachments::documents($ticket);
+        if (!$docs) {
+            return;
+        }
+        echo '<div class="card m-2"><div class="card-body"><h3>Analyser les pièces jointes</h3>';
+        $pending = Attachments::pending($ticket->getID());
+        $body = '';
+        foreach ($docs as $id => $d) {
+            $body .= isset($pending[$id])
+                ? '<p class="mb-1">' . htmlescape($d['filename']) . ' : analyse en cours</p>'
+                : self::checkbox('documents[]', (string) $id, $d['filename'] . (Attachments::isMail($d) ? ' (e-mail, lu ici)' : ''));
+        }
+        self::form($ticket, 'files', '<p class="text-muted">Un fichier coché est envoyé à mlab.sh, sous un nom neutre, et consomme une analyse de fichier du quota. S\'il y est déjà connu, seule son empreinte est envoyée.
+            Un e-mail (.eml) n\'est pas envoyé : il est lu ici, et seuls ses liens, ses adresses et les empreintes de ses pièces jointes sont vérifiés. Résultat en suivi privé.</p>'
+            . $body . '<hr>' . self::checkbox('public', '1', 'Accepter un rapport public, visible par tous sur mlab.sh. Nécessaire avec le plan Free, à ne pas cocher pour un fichier confidentiel.')
+            . '<br>', 'Analyser les fichiers cochés');
         echo '</div></div>';
     }
 
@@ -182,6 +215,23 @@ final class TicketTab extends CommonGLPI
             echo $link['ref'] !== ''
                 ? '<p>Incident ouvert sur mlab.sh : <a target="_blank" rel="noopener" href="' . htmlescape(self::incidentUrl($link['ref'])) . '">voir le dossier</a></p>'
                 : '<p>Déclaration en cours.</p>';
+            $s = Sync::state($link);
+            if ($s['at']) {
+                echo '<p>' . htmlescape('Phase : ' . Sync::phase($s['phase']) . ' (lu le ' . date('d/m/Y H:i T', $s['at']) . ')') . '</p>';
+            }
+            if ($s['deadlines']) {
+                echo '<table class="table table-sm"><thead><tr><th>Notification</th><th>Autorité</th><th>Échéance</th><th>État</th></tr></thead><tbody>';
+                foreach ($s['deadlines'] as $d) {
+                    printf(
+                        '<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>',
+                        htmlescape("{$d['framework']} : {$d['label']}"),
+                        htmlescape($d['authority']),
+                        $d['due'] !== '' ? htmlescape(date('d/m/Y H:i T', strtotime("{$d['due']} UTC"))) : '',
+                        htmlescape(self::DEADLINES[$d['state']] ?? $d['state'])
+                    );
+                }
+                echo '</tbody></table>';
+            }
             echo '</div></div>';
             return;
         }
@@ -215,12 +265,13 @@ final class TicketTab extends CommonGLPI
         return rtrim(Scanner::config()['mlab_url'], '/') . '/incidents/' . rawurlencode($uuid);
     }
 
-    private static function note(Ticket $ticket, string $html): void
+    /** Private follow-up. A ticket on hold or solved stays so, unless $extra says otherwise. */
+    public static function note(Ticket $ticket, string $html, array $extra = ['_no_reopen' => 1]): void
     {
         $ok = (new ITILFollowup())->add([
             'itemtype' => 'Ticket', 'items_id' => $ticket->getID(), 'is_private' => 1,
             'content'  => '<p><b>' . self::NOTE . '</b></p>' . $html,
-        ]);
+        ] + $extra);
         if (!$ok) {
             throw new RuntimeException('Le suivi privé n\'a pas pu être ajouté.');
         }
@@ -262,6 +313,19 @@ final class TicketTab extends CommonGLPI
             }
         }
 
+        [$html, $count] = self::verdicts($rows, count($values), $api, $notes);
+        self::note($ticket, $html);
+        return sprintf(
+            'mlab.sh : %d malveillant(s), %d suspect(s) sur %d. Détail en suivi privé.',
+            $count['malicious'] ?? 0,
+            $count['suspicious'] ?? 0,
+            count($rows)
+        );
+    }
+
+    /** @return array{string, array<string, int>} table of the answers, worst first, and number of rows by level */
+    public static function verdicts(array $rows, int $asked, Mlab $api, array $notes = []): array
+    {
         $order = array_flip(array_keys(self::LEVELS));
         foreach ($rows as &$r) {
             $r['level'] = !empty($r['known']) && isset($order[$r['level'] ?? '']) ? $r['level'] : 'unchecked';
@@ -286,19 +350,13 @@ final class TicketTab extends CommonGLPI
         if (!empty($count['unchecked'])) {
             $notes[] = 'Non vérifié : mlab.sh n\'a encore rien sur cette valeur, ce n\'est pas un signe qu\'elle est sûre.';
         }
-        if (count($rows) < count($values)) {
-            $notes[] = (count($values) - count($rows)) . ' indicateur(s) sans réponse de mlab.sh.';
+        if (count($rows) < $asked) {
+            $notes[] = ($asked - count($rows)) . ' indicateur(s) sans réponse de mlab.sh.';
         }
         foreach ($notes as $n) {
             $html .= '<p>' . htmlescape($n) . '</p>';
         }
-        self::note($ticket, $html);
-        return sprintf(
-            'mlab.sh : %d malveillant(s), %d suspect(s) sur %d. Détail en suivi privé.',
-            $count['malicious'] ?? 0,
-            $count['suspicious'] ?? 0,
-            count($rows)
-        );
+        return [$html, $count];
     }
 
     /** @return string message for the user */
@@ -365,6 +423,11 @@ final class TicketTab extends CommonGLPI
         $missing = $failed ? ' Éléments non ajoutés à partir de : ' . implode(', ', $failed) : '';
         self::note($ticket, '<p>Incident de sécurité ouvert : <a href="' . htmlescape(self::incidentUrl($uuid)) . '">dossier mlab.sh</a></p>'
             . ($missing ? '<p>' . htmlescape($missing) . '</p>' : ''));
+        try {
+            Sync::incident($api, self::incident($id)); // deadlines at once, not in an hour
+        } catch (RuntimeException) {
+            // the incident is open: the task will try again and show its error in the settings
+        }
         return 'Incident ouvert sur mlab.sh.' . $missing;
     }
 }

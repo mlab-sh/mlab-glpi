@@ -25,6 +25,7 @@ final class Scanner extends CommonGLPI
         'cve_refresh_days'   => 3,
         'ticket_mode'        => 'kev',   // off | kev | kev_epss
         'epss_threshold'     => 0.5,
+        'auto_solve'         => 0,       // solve the ticket when its CVE is gone or its incident closed
         'telemetry'          => 1,       // usage stats header, see Telemetry
         'iid'                => '',      // random install id, made on first scan unless telemetry is off
         // mlab.sh (not vuln.mlab.sh): ticket analysis, incidents, monitoring
@@ -32,6 +33,8 @@ final class Scanner extends CommonGLPI
         'mlab_key'           => '',      // organization API key
         'monitoring_mode'    => 'off',   // off | kev | critical | high
         'monitoring_status'  => '',      // result of the last run, for the settings page
+        'files_error'        => '',      // last run of each Sync task, empty when it went well
+        'incidents_error'    => '',
     ];
 
     private const RETRY_HOURS = 6;   // before asking again for what failed
@@ -40,7 +43,7 @@ final class Scanner extends CommonGLPI
     private array $cfg;
     private array $products = [];   // per-run cache: vendor:product => CVEs | Throwable
     private array $cveIds = [];   // per-run cache: CVE name => row id
-    private array $stats = ['scanned' => 0, 'osv' => 0, 'cpe' => 0, 'nomatch' => 0, 'errors' => 0, 'enriched' => 0, 'tickets' => 0];
+    private array $stats = ['scanned' => 0, 'osv' => 0, 'cpe' => 0, 'nomatch' => 0, 'errors' => 0, 'enriched' => 0, 'tickets' => 0, 'fixed' => 0];
 
     public static function config(): array
     {
@@ -115,6 +118,7 @@ final class Scanner extends CommonGLPI
         $this->enrich();
         $this->purgeOrphans();
         $this->tickets();
+        $this->fixed();
         return $this->stats;
     }
 
@@ -489,6 +493,57 @@ final class Scanner extends CommonGLPI
                 ['tickets_id', 'itemtype', 'items_id'],
                 array_map(fn($id) => [$ticket->getID(), 'Computer', $id], array_keys($missing))
             );
+        }
+    }
+
+    /** Tells the ticket when its CVE is no longer on any computer, and when it comes back. */
+    private function fixed(): void
+    {
+        global $DB;
+        if ($this->cfg['ticket_mode'] === 'off') {
+            return;
+        }
+        $installed = "glpi_items_softwareversions isv
+            JOIN glpi_computers comp ON comp.id = isv.items_id AND comp.is_deleted = 0 AND comp.is_template = 0
+            WHERE isv.itemtype = 'Computer' AND isv.is_deleted = 0 AND isv.softwareversions_id";
+        // An update installs a new version: until that one is scanned, nobody knows if it is fixed.
+        // When GLPI has purged the old version its software is unknown, so wait for every new version.
+        $rows = $DB->doQuery("
+            SELECT c.id, c.name, t.tickets_id, l.id AS links_id, l.tickets_id AS noted_id,
+                EXISTS (SELECT 1 FROM glpi_plugin_mlabvuln_findings f WHERE f.plugin_mlabvuln_cves_id = c.id
+                    AND EXISTS (SELECT 1 FROM $installed = f.softwareversions_id)) AS present,
+                IF(EXISTS (SELECT 1 FROM glpi_plugin_mlabvuln_findings f
+                        JOIN glpi_softwareversions old ON old.id = f.softwareversions_id WHERE f.plugin_mlabvuln_cves_id = c.id),
+                    EXISTS (SELECT 1 FROM glpi_plugin_mlabvuln_findings f
+                        JOIN glpi_softwareversions old ON old.id = f.softwareversions_id
+                        JOIN glpi_softwareversions sv ON sv.softwares_id = old.softwares_id
+                        LEFT JOIN glpi_plugin_mlabvuln_scans sc ON sc.softwareversions_id = sv.id
+                        WHERE f.plugin_mlabvuln_cves_id = c.id AND (sc.date_scan IS NULL OR sc.status = 'error')
+                            AND EXISTS (SELECT 1 FROM $installed = sv.id)),
+                    EXISTS (SELECT 1 FROM glpi_softwareversions sv
+                        LEFT JOIN glpi_plugin_mlabvuln_scans sc ON sc.softwareversions_id = sv.id
+                        WHERE (sc.date_scan IS NULL OR sc.status = 'error') AND EXISTS (SELECT 1 FROM $installed = sv.id))) AS waiting
+            FROM glpi_plugin_mlabvuln_tickets t
+            JOIN glpi_plugin_mlabvuln_cves c ON c.id = t.plugin_mlabvuln_cves_id
+            JOIN glpi_tickets tk ON tk.id = t.tickets_id AND tk.is_deleted = 0
+            LEFT JOIN glpi_plugin_mlabvuln_links l ON l.itemkey = CONCAT('fixed:', c.id)
+            WHERE l.id IS NOT NULL OR tk.status NOT IN (" . Ticket::SOLVED . ', ' . Ticket::CLOSED . ')');
+        foreach ($rows->fetch_all(MYSQLI_ASSOC) as $r) {
+            $ticket = new Ticket();
+            if (!$ticket->getFromDB($r['tickets_id'])) {
+                continue;
+            }
+            if ($r['present'] && $r['links_id']) {
+                $DB->delete('glpi_plugin_mlabvuln_links', ['id' => $r['links_id']]);
+                if ($r['noted_id'] == $r['tickets_id']) { // else tickets() has just opened a new one
+                    TicketTab::note($ticket, '<p>' . htmlescape("{$r['name']} est de nouveau détectée sur au moins une machine.") . '</p>', ['_reopen' => 1]);
+                }
+            } elseif (!$r['present'] && !$r['waiting'] && !$r['links_id']) {
+                $DB->insert('glpi_plugin_mlabvuln_links', ['itemkey' => "fixed:{$r['id']}", 'tickets_id' => $r['tickets_id']]);
+                TicketTab::note($ticket, '<p>' . htmlescape("Corrigé : {$r['name']} n'est plus détectée sur aucune machine de l'inventaire. Le ticket peut être résolu.") . '</p>');
+                Sync::solve($ticket, "{$r['name']} n'est plus détectée sur aucune machine.");
+                $this->stats['fixed']++;
+            }
         }
     }
 

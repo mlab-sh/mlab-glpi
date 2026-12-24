@@ -40,18 +40,27 @@ final class Mlab
 
     public function get(string $path, array $query = []): array
     {
-        return $this->call('GET', $path, ['query' => $query]);
+        return $this->call('GET', "/api/v1$path", ['query' => $query]);
     }
 
     public function post(string $path, array $body): array
     {
-        return $this->call('POST', $path, ['json' => $body]);
+        return $this->call('POST', "/api/v1$path", ['json' => $body]);
+    }
+
+    /** @param string $visibility private (paid plans, refused on Free) or public. Always said: the default depends on the plan. */
+    public function upload(string $file, string $name, string $visibility): array
+    {
+        return $this->call('POST', '/upload/file', ['timeout' => 280, 'multipart' => [
+            ['name' => 'visibility', 'contents' => $visibility],
+            ['name' => 'file', 'contents' => fopen($file, 'r'), 'filename' => $name],
+        ]]);
     }
 
     private function call(string $method, string $path, array $opts): array
     {
         try {
-            $res = $this->http->request($method, "$this->base/api/v1$path", $opts);
+            $res = $this->http->request($method, "$this->base$path", $opts);
         } catch (GuzzleException $e) {
             throw new RuntimeException('mlab.sh injoignable : ' . $e->getMessage(), 0, $e);
         }
@@ -60,7 +69,17 @@ final class Mlab
         if ($code === 200 && is_array($body)) {
             return $body;
         }
-        $error = is_string($body['error'] ?? null) ? mb_substr($body['error'], 0, 300) : "HTTP $code";
+        // a text on the API, {code, message, detail} on /upload/file
+        $error = $body['error'] ?? null;
+        $key = is_array($error) ? (string) ($error['message'] ?? '') : '';
+        $error = is_array($error) ? ($error['detail'] ?? $key) : $error;
+        $error = is_string($error) && $error !== '' ? mb_substr($error, 0, 300) : "HTTP $code";
+        if ($key === 'private_requires_paid_plan') {
+            throw new RuntimeException('le plan Free ne fait que des rapports publics, rien n\'a été analysé. Cocher « Accepter un rapport public » si le fichier n\'est pas confidentiel.', 403);
+        }
+        if ($code === 413 || $key === 'unsupported_type') {
+            throw new RuntimeException($code === 413 ? 'fichier trop gros pour le plan (10 Mo en Free, 95 Mo ensuite)' : 'type de fichier non pris en charge par mlab.sh', 400);
+        }
         throw new RuntimeException(match ($code) {
             401     => 'Clé API mlab.sh refusée : inconnue, supprimée ou expirée (90 jours par défaut).',
             // the message names the missing permission
@@ -90,6 +109,17 @@ final class Mlab
         } catch (RuntimeException $e) {
             $out[] = 'Surveillance : ' . $e->getMessage();
         }
+        $file = $this->get('/limit/file');
+        $probe = function (string $label, callable $call) use (&$out) {
+            try {
+                $call();
+                $out[] = "$label : disponible.";
+            } catch (RuntimeException $e) {
+                $out[] = "$label : " . ($e->getCode() === 404 ? 'disponible.' : $e->getMessage()); // nothing under that id: the right is there
+            }
+        };
+        $probe(sprintf('Pièces jointes (%d analyses restantes sur %d)', $file['remaining'] ?? 0, $file['total'] ?? 0), fn() => $this->get('/scan/file/results', ['sha256' => str_repeat('0', 64)]));
+        $probe('Suivi des incidents', fn() => $this->post('/cases/detail', ['uuid' => '00000000-0000-0000-0000-000000000000']));
         // no harmless way to test it: the route only writes
         $out[] = 'Incidents : droit cases.write nécessaire, vérifié à la première déclaration. Incidents ouverts à la fois : 1 (Free), 5 (Pro), 25 (Team), illimité (Enterprise).';
         return $out;
