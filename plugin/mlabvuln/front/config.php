@@ -3,6 +3,7 @@
 use GlpiPlugin\Mlabvuln\CpeRule;
 use GlpiPlugin\Mlabvuln\Mlab;
 use GlpiPlugin\Mlabvuln\Monitoring;
+use GlpiPlugin\Mlabvuln\Release;
 use GlpiPlugin\Mlabvuln\Scanner;
 
 Session::checkRight('config', UPDATE);
@@ -22,6 +23,7 @@ if (isset($_POST['save'])) {
         'epss_threshold'     => min(1, max(0, (float) $_POST['epss_threshold'])),
         'monitoring_mode'    => isset(Monitoring::MODES[$_POST['monitoring_mode'] ?? '']) ? $_POST['monitoring_mode'] : 'off',
         'auto_solve'         => empty($_POST['auto_solve']) ? 0 : 1,
+        'update_check'       => empty($_POST['update_check']) ? 0 : 1,
         'telemetry'          => empty($_POST['telemetry']) ? 0 : 1,
     ];
     // blank field = keep the current token
@@ -86,11 +88,22 @@ foreach (['files_error' => 'Pièces jointes', 'incidents_error' => 'Suivi des in
     $monitoring_status .= $cfg[$k] !== '' ? '<br>' . htmlescape("$label, dernier échec : {$cfg[$k]}") : '';
 }
 $auto_solve = $cfg['auto_solve'] ? 'checked' : '';
+$update_check = $cfg['update_check'] ? 'checked' : '';
+$version = PLUGIN_MLABVULN_VERSION;
+$newer = Release::newer($cfg);
+$update = $newer === '' ? '' : sprintf(
+    '<div class="alert alert-warning">La version <b>%s</b> du plugin est disponible (version installée : %s).
+     <a target="_blank" rel="noopener" href="%s">Nouveautés et téléchargement</a> · <a target="_blank" rel="noopener" href="https://github.com/mlab-sh/mlab-glpi#upgrade">Comment mettre à jour</a>. Faire une sauvegarde avant.</div>',
+    htmlescape($newer),
+    $version,
+    htmlescape(Release::PAGE . "/tag/v$newer")
+);
 $telemetry = $cfg['telemetry'] ? 'checked' : '';
 $token = Session::getNewCSRFToken();
 echo <<<HTML
 <div class="container-fluid"><div class="card"><div class="card-body">
-<h2>mlab vuln (vuln.mlab.sh)</h2>
+<h2>mlab vuln (vuln.mlab.sh) <small class="text-muted">$version</small></h2>
+$update
 <form method="post"><input type="hidden" name="_glpi_csrf_token" value="$token"><div class="row">
 {$field('api_url', 'URL de l\'API', 'url', 'class="col-12"')}
 <div class="mb-3 col-md-8"><label class="form-label">Token API vuln.mlab.sh (Bearer, généré sur <a target="_blank" href="https://vuln.mlab.sh/me/tokens">/me/tokens</a>) $token_state</label>
@@ -107,6 +120,8 @@ echo <<<HTML
 <div class="form-text">Différente du token vuln.mlab.sh. Droits utiles : scan.batch (analyse des tickets), scan.lookup (IP inconnues), scan.file (pièces jointes), cases.write et cases.read (incidents et leur suivi), monitoring.read (surveillance).</div></div>
 <div class="mb-3 col-md-4"><label class="form-label">Tickets pour la surveillance mlab.sh</label><select class="form-select" name="monitoring_mode">$monitoring</select>
 <div class="form-text">Plans Team et Enterprise. $monitoring_status</div></div>
+<div class="mb-3 col-12"><label class="form-check"><input class="form-check-input" type="checkbox" name="update_check" value="1" $update_check>
+<span class="form-check-label">Chercher une nouvelle version du plugin une fois par jour sur GitHub. Rien n'est installé automatiquement.</span></label></div>
 <div class="mb-3 col-12"><label class="form-check"><input class="form-check-input" type="checkbox" name="telemetry" value="1" $telemetry>
 <span class="form-check-label">Envoyer des statistiques d'usage à vuln.mlab.sh : identifiant d'installation aléatoire, version de GLPI, système du serveur, déclencheur du scan (tâche ou manuel), taille du parc par tranche. Aucun nom de machine, d'entité ou d'organisation.</span></label></div>
 </div><button class="btn btn-primary" name="save" value="1">Enregistrer</button></form>

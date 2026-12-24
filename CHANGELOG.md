@@ -12,6 +12,7 @@
   - new `monitoring` task: opens tickets for the vulnerabilities found by mlab.sh monitoring. Off by default.
 - CVE tickets: a follow-up says when the CVE is on no computer any more, or when it comes back. The ticket can be
   marked as solved automatically (setting, off by default).
+- A notice in the plugin settings when a new version is released (one request a day to GitHub, can be turned off).
 - Usage stats: requests to vuln.mlab.sh carry an `X-Mlab-Client` header (random installation id, GLPI
   version, server OS, scan trigger, fleet size as a range). On by default; turn it off in the plugin
   settings or with `MLAB_TELEMETRY=0`. Details in the README, "Usage stats".

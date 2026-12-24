@@ -3,6 +3,7 @@
 use GlpiPlugin\Mlabvuln\CpeRule;
 use GlpiPlugin\Mlabvuln\Cve;
 use GlpiPlugin\Mlabvuln\Monitoring;
+use GlpiPlugin\Mlabvuln\Release;
 use GlpiPlugin\Mlabvuln\Scanner;
 use GlpiPlugin\Mlabvuln\Sync;
 
@@ -140,6 +141,10 @@ function plugin_mlabvuln_install(): bool
     ]);
     CronTask::register(Monitoring::class, 'monitoring', 6 * HOUR_TIMESTAMP, [
         'comment' => 'Tickets pour les vulnérabilités surveillées par mlab.sh',
+        'mode'    => CronTask::MODE_EXTERNAL,
+    ]);
+    CronTask::register(Release::class, 'release', DAY_TIMESTAMP, [
+        'comment' => 'Recherche d\'une nouvelle version du plugin mlab vuln',
         'mode'    => CronTask::MODE_EXTERNAL,
     ]);
     // both do nothing, not even a request, while no file or incident is being followed

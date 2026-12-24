@@ -28,6 +28,8 @@ final class Scanner extends CommonGLPI
         'auto_solve'         => 0,       // solve the ticket when its CVE is gone or its incident closed
         'telemetry'          => 1,       // usage stats header, see Telemetry
         'iid'                => '',      // random install id, made on first scan unless telemetry is off
+        'update_check'       => 1,       // look for a new release once a day, see Release
+        'latest_version'     => '',
         // mlab.sh (not vuln.mlab.sh): ticket analysis, incidents, monitoring
         'mlab_url'           => 'https://mlab.sh',
         'mlab_key'           => '',      // organization API key

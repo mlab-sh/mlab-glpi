@@ -118,8 +118,9 @@ Go to [section 2](#2-first-steps-after-installation).
    * * * * * /usr/bin/php /var/www/glpi/front/cron.php
    ```
 
-The server needs outbound HTTPS access to `https://vuln.mlab.sh` (proxy: **Setup >
-General > System > Proxy**, used by the plugin).
+The server needs outbound HTTPS access to `https://vuln.mlab.sh`, and optionally to `https://mlab.sh` and
+`https://api.github.com` (new version notice). Proxy: **Setup >
+General > System > Proxy**, used by the plugin.
 
 ---
 
@@ -144,6 +145,7 @@ General > System > Proxy**, used by the plugin).
 | Mark tickets as solved | off | Solves the ticket when its CVE is no longer on any computer, or when its mlab.sh incident is closed. Off: a private follow-up only. |
 | mlab.sh API key | none | Optional, turns on the [mlab.sh features](#mlabsh-tickets-incidents-monitoring). Not the same as the vuln.mlab.sh token. Stored encrypted with the GLPI key. |
 | Tickets for mlab.sh monitoring | Disabled | `Disabled`, `KEV only`, `KEV + critical` or `KEV + critical + high`. |
+| Look for new versions | on | Asks GitHub once a day and shows a notice in the plugin settings, see [Upgrade](#upgrade). |
 | Usage stats | on | Sends basic usage stats to vuln.mlab.sh, see [Usage stats](#usage-stats). |
 
 Tickets are created in the entity of the affected computers: set up your business rules
@@ -278,6 +280,10 @@ docker run --rm -v mlab-glpi_glpi:/data -v "$PWD":/backup alpine tar -xzf /backu
 Then `docker compose restart glpi`.
 
 ### Upgrade
+
+Nothing is upgraded automatically. When a new version is released, a notice appears in **Setup > Plugins > mlab vuln**:
+the `release` task asks `api.github.com` once a day, without sending anything about your installation. It can be turned
+off in the settings.
 
 Take a backup, then:
 
