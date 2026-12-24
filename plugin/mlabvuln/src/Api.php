@@ -13,13 +13,17 @@ use Toolbox;
 
 /**
  * Thin client for vuln.mlab.sh. Any non-2xx throws: a 5xx is an outage, never "clean".
- * Calls take ~1 s each, so bulk lookups go through many() with bounded concurrency.
+ * Packages and KEV/EPSS go in batches; what has no batch route goes through many() with bounded concurrency.
  */
 final class Api
 {
     private const CONCURRENCY = 8;
+    // answers carry full advisories ("linux" alone is 35 MB): keep batches well under the server's 512 cap
+    public const SCAN_BATCH = 100;
+    public const ENRICH_BATCH = 500;
 
     private \GuzzleHttp\Client $http;
+    private array $ready = [];   // path => time its next batch is allowed
 
     public function __construct(private string $base, string $token = '', string $client = '')
     {
@@ -28,6 +32,10 @@ final class Api
             $headers['Authorization'] = 'Bearer ' . $token;
         }
         $stack = HandlerStack::create();
+        // with a token, /scan stores the package list in the account's scan history: scan anonymously
+        $stack->push(Middleware::mapRequest(fn(RequestInterface $r) => str_ends_with($r->getUri()->getPath(), '/api/v2/scan')
+            ? $r->withoutHeader('Authorization')
+            : $r));
         if ($client !== '') {
             // checked on each request, redirects included: usage stats never go to another host
             $stack->push(Middleware::mapRequest(fn(RequestInterface $r) => $r->getUri()->getHost() === Telemetry::HOST
@@ -140,16 +148,55 @@ final class Api
     }
 
     /**
-     * OSV lookups. $queries: key => [ecosystem, name, version].
-     * @return array key => list of OSV vulns | Throwable
+     * POST a batch and return its results, one per item sent, in order.
+     * Waits out the server's gap between two batches (10 s when anonymous).
      */
-    public function osvMany(array $queries): array
+    private function batch(string $path, array $json, int $count): array
     {
-        $req = array_map(fn($q) => ['POST', '/api/v2/query', ['json' => [
-            'package' => ['name' => $q[1], 'ecosystem' => $q[0]],
-            'version' => $q[2],
-        ]]], $queries);
-        return array_map(fn($r) => $r instanceof Throwable ? $r : ($r['vulns'] ?? []), $this->many($req));
+        $wait = ($this->ready[$path] ?? 0) - microtime(true);
+        if ($wait > 0) {
+            usleep((int) ($wait * 1e6));
+        }
+        $this->ready[$path] = microtime(true) + 10;
+        $body = $this->call('POST', $path, ['json' => $json]);
+        $this->ready[$path] = microtime(true) + ($body['limits']['cooldown_secs'] ?? 10);
+        // a short or missing list must never read as "no vulnerabilities"
+        if (count($body['results'] ?? []) !== $count) {
+            throw new RuntimeException("vuln.mlab.sh $path: réponse incomplète");
+        }
+        return $body['results'];
+    }
+
+    /**
+     * OSV lookups, SCAN_BATCH at most. $queries: list of [ecosystem, name, version].
+     * @return array same order, list of OSV vulns | Throwable
+     */
+    public function scan(array $queries): array
+    {
+        try {
+            $results = $this->batch('/api/v2/scan', ['packages' => array_map(
+                fn($q) => ['ecosystem' => $q[0], 'name' => $q[1], 'version' => $q[2]],
+                $queries
+            )], count($queries));
+        } catch (Throwable $e) {
+            return array_fill(0, count($queries), $e);
+        }
+        return array_map(fn($r) => ($r['ok'] ?? false) && is_array($r['vulns'] ?? null)
+            ? $r['vulns']
+            : new RuntimeException('vuln.mlab.sh /api/v2/scan: paquet non vérifié'), $results);
+    }
+
+    /**
+     * Current KEV / EPSS, ENRICH_BATCH at most.
+     * @return array CVE id => ['in_kev' => bool, 'epss' => ?float] | Throwable
+     */
+    public function enrich(array $ids): array
+    {
+        try {
+            return array_column($this->batch('/api/v2/enrich', ['cves' => $ids], count($ids)), null, 'cve');
+        } catch (Throwable $e) {
+            return array_fill_keys($ids, $e);
+        }
     }
 
     /** @return array CVE id => detail array (empty if unknown) | Throwable */

@@ -42,6 +42,16 @@ $eq(M::priority(true, 0.0, 0.0), 'critical');
 $eq(M::priority(false, 0.5, 5.0), 'high');
 $eq(M::priority(false, 0.0, 7.5), 'medium');
 
+// full CVE record: once per 30 days whatever the refresh interval, always when it is a month or more
+foreach ([1, 3, 5] as $days) {
+    $hits = 0;
+    for ($d = 20000; $d < 20030; $d += $days) {
+        $hits += (int) M::fullRefresh('CVE-2024-3094', $d, $days);
+    }
+    $eq($hits, 1);
+}
+$eq(M::fullRefresh('CVE-2024-3094', 20000, 30), true);
+
 foreach ([0 => '', 1 => '1-50', 50 => '1-50', 51 => '51-500', 500 => '51-500', 501 => '501-5000', 5000 => '501-5000', 5001 => '5000+'] as $n => $range) {
     $eq(T::fleet($n), $range);
 }

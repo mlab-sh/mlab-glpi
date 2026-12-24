@@ -135,7 +135,7 @@ General > System > Proxy**, used by the plugin).
 
 | Setting | Default | Purpose |
 |---|---|---|
-| API token | none | Personal token generated at https://vuln.mlab.sh/me/tokens. Without a token: anonymous quotas, enough for a small fleet. Stored encrypted with the GLPI key. |
+| API token | none | Personal token generated at https://vuln.mlab.sh/me/tokens. Optional: package scans are always sent without it (see [How it works](#7-how-it-works)). Stored encrypted with the GLPI key. |
 | Rescan a version every | 24 h | How often an already scanned version is checked again. |
 | CVE cache per CPE product | 7 days | CVE list of a Windows / macOS product (Chrome: about 7,000 CVEs). |
 | Refresh EPSS / KEV | 3 days | Updates scores and the "actively exploited" status. |
@@ -276,12 +276,12 @@ Tickets already created stay in GLPI.
 | No computers in the inventory | agent misconfigured, or inventory disabled | `glpi-agent --force` on an endpoint, read its output. |
 | Empty Vulnerabilities tab | not scanned yet | Scan now (section 4). |
 | Scans failing with `HTTP 401/403` | API token invalid or expired | Generate a new one, or tick "remove". |
-| Scans failing with `HTTP 429` | anonymous quota reached | Set an API token. |
+| Scans failing with `HTTP 429` | another tool scans from the same IP address | Nothing to do: retried after 6 hours. |
 | Scans failing with `cURL error` | no outbound access to vuln.mlab.sh | Firewall or proxy (option B: GLPI proxy). |
 | A Windows application is never found | no CPE rule matches its name | Add a rule (section 4). |
 
 An API error (outage, exhausted quota) keeps the previous results for the affected version:
-an outage is never shown as "no vulnerabilities". The version is retried on the next run.
+an outage is never shown as "no vulnerabilities". The version is retried after 6 hours.
 
 ---
 
@@ -289,12 +289,17 @@ an outage is never shown as "no vulnerabilities". The version is retried on the 
 
 | Inventoried software | Method | Endpoint |
 |---|---|---|
-| Linux packages (Debian, Ubuntu, Alpine, Rocky, AlmaLinux) | Computer OS to OSV ecosystem, exact package + version lookup | `POST /api/v2/query` |
+| Linux packages (Debian, Ubuntu, Alpine, Rocky, AlmaLinux) | Computer OS to OSV ecosystem, exact package + version lookup, 100 per request | `POST /api/v2/scan` |
 | Windows / macOS applications | CPE rule (name / publisher regex to `vendor:product`), product CVEs filtered locally on NVD version ranges | `GET /api/v1/cve?q=` |
-| CVSS / EPSS / KEV enrichment | per CVE, refreshed every N days | `GET /api/v1/cve/{id}` |
+| EPSS / KEV refresh | known CVEs, every N days, 500 per request | `POST /api/v2/enrich` |
+| Full CVE record (CVSS, description, KEV due date) | new CVEs, CVEs entering KEV, then about once a month | `GET /api/v1/cve/{id}` |
 
-One scan per software **version**, not per computer: 1,000 endpoints running the same Chrome = 1 call.
-API calls run in parallel (8 concurrent), 429 responses are honoured (`Retry-After`).
+One scan per software **version**, not per computer: a package installed on 1,000 servers is asked once.
+Batches are sent one at a time, 10 s apart (server limit); other calls run in parallel (8 concurrent).
+429 responses are honoured (`Retry-After`), and what failed is asked again after 6 hours.
+
+Package scans never carry the API token: with one, vuln.mlab.sh would store each scan and its vulnerable
+packages in the scan history of the account.
 
 ### Usage stats
 
@@ -335,8 +340,8 @@ The `X-Mlab-Client` header is then not sent and no id is created. The `User-Agen
 | CVE page with 2,503 exposed computers | 71 ms |
 | Dashboard (4 cards) | < 50 ms |
 | Cold scan of the 20 CPE products (incl. 6,600 Chrome CVEs) | 6 s |
-| OSV scan | about 23 versions/s |
-| Enrichment | about 50 CVEs/s |
+| OSV scan | 100 versions every 10 s |
+| Full CVE records | about 50 CVEs/s |
 | Tickets: 68,821 computer links, first run / next runs | 0.7 s / 0.35 s |
 
 ### Known limitations

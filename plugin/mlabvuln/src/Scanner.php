@@ -29,9 +29,11 @@ final class Scanner extends CommonGLPI
         'iid'                => '',      // random install id, made on first scan unless telemetry is off
     ];
 
+    private const RETRY_HOURS = 6;   // before asking again for what failed
+
     private Api $api;
     private array $cfg;
-    private array $products = [];
+    private array $products = [];   // per-run cache: vendor:product => CVEs | Throwable
     private array $cveIds = [];   // per-run cache: CVE name => row id
     private array $stats = ['scanned' => 0, 'osv' => 0, 'cpe' => 0, 'nomatch' => 0, 'errors' => 0, 'enriched' => 0, 'tickets' => 0];
 
@@ -81,16 +83,27 @@ final class Scanner extends CommonGLPI
         $this->api = new Api($this->cfg['api_url'], (string) $this->cfg['api_token'], $this->clientHeader($trigger));
         $rules = CpeRule::activeRules();
         $due = $this->dueVersions($limit);
-        // OSV lookups (~1 s each) are fetched concurrently up front
-        $queries = [];
+        // same package on Ubuntu 22.04.3 and 22.04.4 = two GLPI versions, one question
+        $queries = $versions = [];
         foreach ($due as $sv) {
             if ($eco = Matcher::ecosystem($sv['os'])) {
-                $queries[$sv['id']] = [$eco, $sv['software'], $sv['version']];
+                $q = [$eco, $sv['software'], $sv['version']];
+                $k = implode("\0", $q);
+                $queries[$k] = $q;
+                $versions[$k][] = $sv;
+            } else {
+                $this->scanVersion($sv, $rules, null);
             }
         }
-        $osv = $queries ? $this->api->osvMany($queries) : [];
-        foreach ($due as $sv) {
-            $this->scanVersion($sv, $rules, $osv[$sv['id']] ?? null);
+        // saved batch by batch: answers are too big to be all kept in memory
+        foreach (array_chunk($queries, Api::SCAN_BATCH, true) as $chunk) {
+            $osv = array_combine(array_keys($chunk), $this->api->scan(array_values($chunk)));
+            foreach ($osv as $k => $vulns) {
+                foreach ($versions[$k] as $sv) {
+                    $this->scanVersion($sv, $rules, $vulns);
+                }
+            }
+            unset($osv, $vulns);
         }
         $this->enrich();
         $this->purgeOrphans();
@@ -98,11 +111,12 @@ final class Scanner extends CommonGLPI
         return $this->stats;
     }
 
-    /** Installed versions never scanned or scanned more than rescan_hours ago, oldest first. */
+    /** Installed versions never scanned or scanned more than rescan_hours ago (RETRY_HOURS if it failed), oldest first. */
     private function dueVersions(int $limit): array
     {
         global $DB;
         $hours = (int) $this->cfg['rescan_hours'];
+        $retry = min($hours, self::RETRY_HOURS);
         $res = $DB->doQuery("
             SELECT sv.id, sv.name AS version, s.name AS software, COALESCE(m.name, '') AS publisher, COALESCE(os.name, '') AS os
             FROM glpi_softwareversions sv
@@ -112,7 +126,7 @@ final class Scanner extends CommonGLPI
             LEFT JOIN glpi_manufacturers m ON m.id = s.manufacturers_id
             LEFT JOIN glpi_operatingsystems os ON os.id = sv.operatingsystems_id
             LEFT JOIN glpi_plugin_mlabvuln_scans sc ON sc.softwareversions_id = sv.id
-            WHERE sc.date_scan IS NULL OR sc.date_scan < NOW() - INTERVAL $hours HOUR
+            WHERE sc.date_scan IS NULL OR sc.date_scan < NOW() - INTERVAL IF(sc.status = 'error', $retry, $hours) HOUR
             ORDER BY sc.date_scan IS NOT NULL, sc.date_scan
             LIMIT " . max(1, $limit));
         return $res->fetch_all(MYSQLI_ASSOC);
@@ -129,7 +143,7 @@ final class Scanner extends CommonGLPI
                 if ($osv instanceof Throwable) {
                     throw $osv;
                 }
-                $found = $this->osvFindings($eco, $sv['software'], $osv ?? []);
+                $found = $this->osvFindings($eco, $sv['software'], $osv);
                 $this->stats['osv']++;
             } elseif ($rule = CpeRule::match($rules, $sv['software'], $sv['publisher'])) {
                 $method = "cpe:{$rule['vendor']}:{$rule['product']}";
@@ -208,6 +222,9 @@ final class Scanner extends CommonGLPI
         global $DB;
         $key = ['vendor' => $rule['vendor'], 'product' => $rule['product']];
         $k = implode(':', $key);
+        if (($this->products[$k] ?? null) instanceof Throwable) {
+            throw $this->products[$k]; // already failed in this run: do not download it again for each version
+        }
         if (isset($this->products[$k])) {
             return $this->products[$k];
         }
@@ -219,7 +236,7 @@ final class Scanner extends CommonGLPI
 
         $cves = [];
         // ponytail: 200 pages (20k CVEs) cap, enough for Chrome (~7k); raise if a product outgrows it
-        $this->api->searchAll($rule['search_term'] ?: str_replace('_', ' ', $rule['product']), 200, function (array $c) use ($rule, &$cves) {
+        $keep = function (array $c) use ($rule, &$cves) {
             $m = array_values(array_filter(
                 $c['cpe_matches'] ?? [],
                 fn($m) => array_slice(Matcher::cpeParts($m['criteria'] ?? ''), 3, 2) === [$rule['vendor'], $rule['product']]
@@ -233,7 +250,12 @@ final class Scanner extends CommonGLPI
                     'kev_due_date' => $c['kev_due_date'] ?? null,
                 ];
             }
-        });
+        };
+        try {
+            $this->api->searchAll($rule['search_term'] ?: str_replace('_', ' ', $rule['product']), 200, $keep);
+        } catch (Throwable $e) {
+            throw $this->products[$k] = $e;
+        }
         $cves = array_values($cves);
         $DB->updateOrInsert('glpi_plugin_mlabvuln_products', ['data' => json_encode($cves), 'date_sync' => date('Y-m-d H:i:s')], $key);
         return $this->products[$k] = $cves;
@@ -314,12 +336,17 @@ final class Scanner extends CommonGLPI
         }
     }
 
+    /** Single sortable key for list views: KEV, then EPSS, then CVSS. */
+    private static function score(int $kev, float $epss, float $cvss): float
+    {
+        return $kev * 100 + $epss * 10 + $cvss / 10;
+    }
+
     private static function cveFields(array $c): array
     {
         $kev = empty($c['in_kev']) ? 0 : 1;
         return [
-            // single sortable key for list views: KEV, then EPSS, then CVSS
-            'score'        => $kev * 100 + (float) ($c['epss_score'] ?? 0) * 10 + (float) ($c['cvss_score'] ?? 0) / 10,
+            'score'        => self::score($kev, (float) ($c['epss_score'] ?? 0), (float) ($c['cvss_score'] ?? 0)),
             'description'  => mb_substr($c['description'] ?? '', 0, 1000),
             'cvss_score'   => (float) ($c['cvss_score'] ?? 0),
             'severity'     => (string) ($c['cvss_severity'] ?? ''),
@@ -330,26 +357,60 @@ final class Scanner extends CommonGLPI
         ];
     }
 
-    /** CVSS / EPSS / KEV for CVEs found via OSV (or stale). */
+    /**
+     * CVSS / EPSS / KEV for CVEs found via OSV (or stale). Known CVEs only need KEV / EPSS, asked in batches;
+     * the full record is one request per CVE: new ones, those entering KEV (due date), then about once a month.
+     */
     private function enrich(): void
     {
-        global $DB;
+        global $DB, $GLPI_CACHE;
         $days = (int) $this->cfg['cve_refresh_days'];
         $res = $DB->doQuery("
-            SELECT c.id, c.name FROM glpi_plugin_mlabvuln_cves c
+            SELECT c.id, c.name, c.description, c.cvss_score, c.kev_due_date FROM glpi_plugin_mlabvuln_cves c
             WHERE (c.date_sync IS NULL OR c.date_sync < NOW() - INTERVAL $days DAY)
               AND c.name LIKE 'CVE-%'
               AND EXISTS (SELECT 1 FROM glpi_plugin_mlabvuln_findings f WHERE f.plugin_mlabvuln_cves_id = c.id)
             LIMIT 1000");
-        $rows = array_column($res->fetch_all(MYSQLI_ASSOC), 'id', 'name');
-        foreach ($rows ? $this->api->cveMany(array_keys($rows)) : [] as $name => $c) {
+        $rows = array_column($res->fetch_all(MYSQLI_ASSOC), null, 'name');
+        $retry_key = fn(string $name) => "mlabvuln_retry_$name";
+        $rows = array_filter($rows, fn($name) => !$GLPI_CACHE->has($retry_key($name)), ARRAY_FILTER_USE_KEY);
+        $failed = function (string $name) use ($GLPI_CACHE, $retry_key) {
+            $this->stats['errors']++;
+            $GLPI_CACHE->set($retry_key($name), 1, self::RETRY_HOURS * HOUR_TIMESTAMP);
+        };
+
+        $today = intdiv(time(), DAY_TIMESTAMP);
+        $full = array_filter($rows, fn($r) => (string) $r['description'] === ''
+            || !preg_match('/^CVE-\d{4}-\d{4,}$/', $r['name']) // one malformed id fails its whole batch
+            || Matcher::fullRefresh($r['name'], $today, $days));
+        foreach (array_chunk(array_keys(array_diff_key($rows, $full)), Api::ENRICH_BATCH) as $names) {
+            foreach ($this->api->enrich($names) as $name => $e) {
+                if ($e instanceof Throwable) {
+                    $failed($name);
+                    continue;
+                }
+                $kev = empty($e['in_kev']) ? 0 : 1;
+                $epss = (float) ($e['epss'] ?? 0);
+                $DB->update('glpi_plugin_mlabvuln_cves', [
+                    'score'        => self::score($kev, $epss, (float) $rows[$name]['cvss_score']),
+                    'epss'         => $epss,
+                    'is_kev'       => $kev,
+                    'kev_due_date' => $kev ? $rows[$name]['kev_due_date'] : null,
+                    'date_sync'    => date('Y-m-d H:i:s'),
+                ], ['id' => $rows[$name]['id']]);
+                $this->stats['enriched']++;
+                if ($kev && !$rows[$name]['kev_due_date']) {
+                    $full[$name] = $rows[$name];
+                }
+            }
+        }
+        foreach ($full ? $this->api->cveMany(array_keys($full)) : [] as $name => $c) {
             if ($c instanceof Throwable) {
-                $this->stats['errors']++;
+                $failed($name);
                 continue;
             }
-            $row = ['id' => $rows[$name]];
             // unknown upstream: mark synced so we do not hammer it every run
-            $DB->update('glpi_plugin_mlabvuln_cves', $c ? self::cveFields($c) : ['date_sync' => date('Y-m-d H:i:s')], ['id' => $row['id']]);
+            $DB->update('glpi_plugin_mlabvuln_cves', $c ? self::cveFields($c) : ['date_sync' => date('Y-m-d H:i:s')], ['id' => $rows[$name]['id']]);
             $this->stats['enriched']++;
         }
     }

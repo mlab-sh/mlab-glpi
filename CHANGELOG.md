@@ -6,6 +6,11 @@
 - Usage stats: requests to vuln.mlab.sh carry an `X-Mlab-Client` header (random installation id, GLPI
   version, server OS, scan trigger, fleet size as a range). On by default; turn it off in the plugin
   settings or with `MLAB_TELEMETRY=0`. Details in the README, "Usage stats".
+- Far fewer API requests: Linux packages are scanned 100 per request (`/api/v2/scan`) and EPSS / KEV are
+  refreshed 500 per request (`/api/v2/enrich`), instead of one request each. Identical packages are asked once.
+- What failed is asked again after 6 hours: CVE records no longer every hour, versions no longer after a full
+  rescan interval. A failed product search is not repeated for each version of the product.
+- Package scans are sent without the API token, so they are not stored in the account's scan history.
 
 ### Deployment
 - GLPI 11.0.9 to 11.0.14 and Caddy 2.10.2 to 2.11.9 (security fixes).

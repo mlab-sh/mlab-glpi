@@ -85,6 +85,15 @@ final class Matcher
         return true;
     }
 
+    /**
+     * Is a CVE, refreshed every $days days, due for its full record (CVSS, description) and not only KEV / EPSS?
+     * About once every 30 days, spread over the month.
+     */
+    public static function fullRefresh(string $cve, int $today, int $days): bool
+    {
+        return (crc32($cve) + $today) % 30 < $days;
+    }
+
     /** Sort key: KEV first, then EPSS, then CVSS. */
     public static function priority(bool $kev, float $epss, float $cvss): string
     {
