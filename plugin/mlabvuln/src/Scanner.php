@@ -27,6 +27,11 @@ final class Scanner extends CommonGLPI
         'epss_threshold'     => 0.5,
         'telemetry'          => 1,       // usage stats header, see Telemetry
         'iid'                => '',      // random install id, made on first scan unless telemetry is off
+        // mlab.sh (not vuln.mlab.sh): ticket analysis, incidents, monitoring
+        'mlab_url'           => 'https://mlab.sh',
+        'mlab_key'           => '',      // organization API key
+        'monitoring_mode'    => 'off',   // off | kev | critical | high
+        'monitoring_status'  => '',      // result of the last run, for the settings page
     ];
 
     private const RETRY_HOURS = 6;   // before asking again for what failed
@@ -41,7 +46,9 @@ final class Scanner extends CommonGLPI
     {
         $cfg = Config::getConfigurationValues('plugin:mlabvuln') + self::DEFAULT_CONFIG;
         // encrypted on write by GLPI (secured_configs hook), not decrypted on read
-        $cfg['api_token'] = $cfg['api_token'] !== '' ? (string) (new GLPIKey())->decrypt($cfg['api_token']) : '';
+        foreach (['api_token', 'mlab_key'] as $k) {
+            $cfg[$k] = $cfg[$k] !== '' ? (string) (new GLPIKey())->decrypt($cfg[$k]) : '';
+        }
         return $cfg;
     }
 

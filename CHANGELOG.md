@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Plugin
+- mlab.sh (optional, with an organization API key), see the README for permissions and plan limits:
+  - new "mlab.sh" tab on tickets: checks the URLs, emails, IPs, hashes and domains of the ticket, result as a
+    private follow-up;
+  - the same tab declares the ticket as a security incident, with the linked items;
+  - new `monitoring` task: opens tickets for the vulnerabilities found by mlab.sh monitoring. Off by default.
 - Usage stats: requests to vuln.mlab.sh carry an `X-Mlab-Client` header (random installation id, GLPI
   version, server OS, scan trigger, fleet size as a range). On by default; turn it off in the plugin
   settings or with `MLAB_TELEMETRY=0`. Details in the README, "Usage stats".

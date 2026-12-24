@@ -3,7 +3,9 @@
 // php plugin/mlabvuln/tests/check.php
 require __DIR__ . '/../src/Matcher.php';
 require __DIR__ . '/../src/Telemetry.php';
+require __DIR__ . '/../src/Ioc.php';
 
+use GlpiPlugin\Mlabvuln\Ioc;
 use GlpiPlugin\Mlabvuln\Matcher as M;
 use GlpiPlugin\Mlabvuln\Telemetry as T;
 
@@ -75,5 +77,23 @@ foreach (['', '1'] as $v) {
     putenv("MLAB_TELEMETRY=$v");
     $eq([T::enabled(true), T::enabled(false)], [true, false]);
 }
+
+$html = '<p>Bonjour, reçu de <b>Paul@Evil-Corp.example</b> : <a href="https://evil.example/login?a=1&amp;b=2,3">https://banque.example</a></p>'
+    . '<p>hxxp://bad[.]example/x. facture.pdf, 8.8.8.8 et 192.168.1.10 puis 1.2.3.4.5, voir phish.example.</p>'
+    . '<p>44D88612FEA8A8F36DE82E1278ABB02F <a href="https://glpi.acme.test/front/ticket.form.php?id=1">ticket</a> https://banque.example</p>';
+$eq(Ioc::extract($html, ['acme.test']), [
+    'https://evil.example/login?a=1&b=2,3' => 'url',
+    'https://banque.example' => 'url',
+    'http://bad.example/x' => 'url',
+    'paul@evil-corp.example' => 'email',
+    '8.8.8.8' => 'ip',
+    '44d88612fea8a8f36de82e1278abb02f' => 'hash',
+    'phish.example' => 'domain',
+]);
+$eq(Ioc::extract('<p>Mon imprimante ne marche plus. Merci.Cordialement</p>'), []);
+$eq(Ioc::extract('https://notacme.test/ https://x.acme.test/', ['acme.test']), ['https://notacme.test/' => 'url']);
+$eq(count(Ioc::extract(implode(' ', array_map(fn($i) => "https://h$i.example/", range(1, 500))))), Ioc::MAX);
+$eq(Ioc::encode('https://a.example/x,y;z'), 'https://a.example/x%2Cy%3Bz');
+$eq(Ioc::defang('https://a.example/'), 'hxxps://a[.]example/');
 
 echo "ok\n";

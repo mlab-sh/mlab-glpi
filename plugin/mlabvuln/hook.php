@@ -2,6 +2,7 @@
 
 use GlpiPlugin\Mlabvuln\CpeRule;
 use GlpiPlugin\Mlabvuln\Cve;
+use GlpiPlugin\Mlabvuln\Monitoring;
 use GlpiPlugin\Mlabvuln\Scanner;
 
 const PLUGIN_MLABVULN_TABLES = [
@@ -11,6 +12,7 @@ const PLUGIN_MLABVULN_TABLES = [
     'glpi_plugin_mlabvuln_cperules',
     'glpi_plugin_mlabvuln_products',
     'glpi_plugin_mlabvuln_tickets',
+    'glpi_plugin_mlabvuln_links',
 ];
 
 function plugin_mlabvuln_install(): bool
@@ -86,6 +88,13 @@ function plugin_mlabvuln_install(): bool
             plugin_mlabvuln_cves_id $fk,
             tickets_id $fk,
             PRIMARY KEY (id), UNIQUE KEY plugin_mlabvuln_cves_id (plugin_mlabvuln_cves_id)",
+        // mlab.sh object <-> ticket: "finding:<sha1>" (monitoring) or "incident:<ticket id>" (ref = incident uuid)
+        'glpi_plugin_mlabvuln_links' => "
+            id $pk,
+            itemkey varchar(64) NOT NULL,
+            ref varchar(255) NOT NULL DEFAULT '',
+            tickets_id $fk,
+            PRIMARY KEY (id), UNIQUE KEY itemkey (itemkey), KEY tickets_id (tickets_id)",
     ];
     foreach ($schema as $table => $cols) {
         if (!$DB->tableExists($table)) {
@@ -114,13 +123,17 @@ function plugin_mlabvuln_install(): bool
     }
 
     $cfg = Scanner::config();
-    unset($cfg['api_token']); // already stored encrypted, do not re-encrypt
+    unset($cfg['api_token'], $cfg['mlab_key']); // already stored encrypted, do not re-encrypt
     Config::setConfigurationValues('plugin:mlabvuln', $cfg);
 
     CronTask::register(Scanner::class, 'scan', HOUR_TIMESTAMP, [
         'comment' => 'Scan des versions logicielles inventoriées sur vuln.mlab.sh',
         'mode'    => CronTask::MODE_EXTERNAL,
         'param'   => 2000,
+    ]);
+    CronTask::register(Monitoring::class, 'monitoring', 6 * HOUR_TIMESTAMP, [
+        'comment' => 'Tickets pour les vulnérabilités surveillées par mlab.sh',
+        'mode'    => CronTask::MODE_EXTERNAL,
     ]);
     return true;
 }

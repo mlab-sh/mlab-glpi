@@ -141,6 +141,8 @@ General > System > Proxy**, used by the plugin).
 | Refresh EPSS / KEV | 3 days | Updates scores and the "actively exploited" status. |
 | Automatic tickets | KEV only | `Disabled`, `KEV only` or `KEV + EPSS ≥ threshold`. |
 | EPSS threshold | 0.5 | Used by the `KEV + EPSS` mode. |
+| mlab.sh API key | none | Optional, turns on the [mlab.sh features](#mlabsh-tickets-incidents-monitoring). Not the same as the vuln.mlab.sh token. Stored encrypted with the GLPI key. |
+| Tickets for mlab.sh monitoring | Disabled | `Disabled`, `KEV only`, `KEV + critical` or `KEV + critical + high`. |
 | Usage stats | on | Sends basic usage stats to vuln.mlab.sh, see [Usage stats](#usage-stats). |
 
 Tickets are created in the entity of the affected computers: set up your business rules
@@ -200,6 +202,33 @@ A rule maps a software name (regex on the name and, optionally, the publisher) t
 `vendor:product` as shown on the vuln.mlab.sh CVE page. 18 rules are provided:
 Chrome, Firefox, Thunderbird, Edge, 7-Zip, Notepad++, VLC, Acrobat Reader, WinRAR, PuTTY, WinSCP,
 FileZilla, KeePass, Wireshark, OpenVPN, TeamViewer, AnyDesk, LibreOffice.
+
+### mlab.sh: tickets, incidents, monitoring
+
+Create an API key in the [mlab.sh organization settings](https://mlab.sh/orga/settings#api-keys), paste it in
+the plugin settings, save, then click **Test the mlab.sh key**: it lists what the key and the plan allow.
+
+| Feature | Key permission | mlab.sh plan |
+|---|---|---|
+| Check the indicators of a ticket | `scan.batch` | All. Reads what mlab.sh already knows, spends no quota. |
+| Look up unknown IPs (box to tick) | `scan.lookup` | All. Spends one IP lookup of the organization per IP, 10 at most per click. |
+| Declare an incident | `cases.write` | All. Open incidents at once: 1 (Free), 5 (Pro), 25 (Team), unlimited (Enterprise). |
+| Monitoring to tickets | `monitoring.read` | Team and Enterprise. |
+
+- **A ticket > mlab.sh tab > Check**: finds URLs, email addresses, public IPs, hashes and domains in the ticket
+  and its follow-ups (attachments are not read). The result is added as a private follow-up.
+  "Not checked" means mlab.sh has nothing on the value yet, not that it is safe.
+- **A ticket > mlab.sh tab > Declare an incident**: opens the incident on mlab.sh with its type, severity and the items
+  linked to the ticket. One incident per ticket. An exercise does not count towards the plan limit.
+- **Monitoring**: the `monitoring` task (every 6 h) opens one ticket in the root entity per vulnerability found on the domains and
+  IPs monitored by mlab.sh, 20 at most per run, most urgent first. A closed ticket is not opened again.
+
+**What is sent to mlab.sh**: for a check, only the ticked indicators, never the text of the ticket. Addresses of GLPI
+users are left unticked. For an incident, what the form shows: title, summary, flags and names of the ticked items,
+plus the opening date of the ticket. Nothing is sent without a click, except the reads of the monitoring task.
+
+The tab is shown to users of the standard interface who can add follow-ups and see private ones. Declaring an incident also
+needs the right to update the ticket.
 
 ---
 
@@ -278,6 +307,9 @@ Tickets already created stay in GLPI.
 | Scans failing with `HTTP 401/403` | API token invalid or expired | Generate a new one, or tick "remove". |
 | Scans failing with `HTTP 429` | another tool scans from the same IP address | Nothing to do: retried after 6 hours. |
 | Scans failing with `cURL error` | no outbound access to vuln.mlab.sh | Firewall or proxy (option B: GLPI proxy). |
+| mlab.sh: key refused | key deleted or expired (90 days by default) | Create a new one. The last monitoring result is shown in the plugin settings. |
+| mlab.sh: "part of the Team and Enterprise plans", "holds N open incident(s)" | plan limit | Close an incident, disable monitoring, or change plan. |
+| mlab.sh: quota used up | IP lookups of the last 24 h | Wait for the time shown. Checks without IP lookups still work. |
 | A Windows application is never found | no CPE rule matches its name | Add a rule (section 4). |
 
 An API error (outage, exhausted quota) keeps the previous results for the affected version:
