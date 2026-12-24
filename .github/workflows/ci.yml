@@ -34,9 +34,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: check tag matches plugin version
-        run: grep -q "'${GITHUB_REF_NAME#v}'" plugin/mlabvuln/setup.php
+        run: |
+          grep -q "'${GITHUB_REF_NAME#v}'" plugin/mlabvuln/setup.php
+          grep -q "/$GITHUB_REF_NAME/mlabvuln-${GITHUB_REF_NAME#v}.tar.gz<" mlabvuln.xml
       - name: package
-        run: tar -czf "mlabvuln-${GITHUB_REF_NAME#v}.tar.gz" -C plugin --exclude=tests mlabvuln
+        run: |
+          cp LICENSE README.md plugin/mlabvuln/
+          tar -czf "mlabvuln-${GITHUB_REF_NAME#v}.tar.gz" -C plugin --exclude=tests mlabvuln
       - uses: softprops/action-gh-release@v2
         with:
           files: mlabvuln-*.tar.gz

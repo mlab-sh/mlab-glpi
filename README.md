@@ -425,7 +425,7 @@ docker run --rm -v "$PWD/plugin/mlabvuln":/p -w /p --entrypoint php glpi/glpi:11
 ```
 
 **Releasing**: bump `PLUGIN_MLABVULN_VERSION` in `plugin/mlabvuln/setup.php` and
-`CHANGELOG.md`, then push a `vX.Y.Z` tag: CI checks, tests and publishes
+`CHANGELOG.md`, add the version to `mlabvuln.xml` (GLPI plugin catalogue), commit, then push a `vX.Y.Z` tag: CI checks, tests and publishes
 `mlabvuln-X.Y.Z.tar.gz` to the GitHub releases.
 
 MIT license.

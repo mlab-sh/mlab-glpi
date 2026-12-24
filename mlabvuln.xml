@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Listing on https://plugins.glpi-project.org, which reads this file from the main branch.
+     New release: add a <version> here in the same commit as the version number. -->
+<root>
+   <name>mlab vuln</name>
+   <key>mlabvuln</key>
+   <state>stable</state>
+   <logo>https://raw.githubusercontent.com/mlab-sh/mlab-glpi/main/demo/logo.png</logo>
+   <description>
+      <short>
+         <en>Known vulnerabilities (CVE) of the software in your inventory, prioritised, with automatic tickets</en>
+         <fr>Vulnérabilités connues (CVE) des logiciels de l'inventaire, priorisées, avec tickets automatiques</fr>
+      </short>
+      <long>
+         <en>
+Matches the software inventoried by GLPI Agent against vuln.mlab.sh and shows the CVEs that affect your computers.
+
+- Per computer: what to update and to which version, then the CVE details.
+- Fleet-wide: every CVE sorted by priority (known exploitation, then EPSS, then CVSS), filterable and exportable.
+- Tickets: one per actively exploited CVE (CISA KEV), with the affected computers linked. A follow-up says when it is fixed.
+- Optional, with an mlab.sh API key: check the links, addresses, hashes and attachments of a ticket, declare a security incident, open tickets from mlab.sh monitoring. Some of these features need a paid mlab.sh plan.
+
+The interface is in French only for now.
+
+External services: names and versions of the inventoried software are sent to vuln.mlab.sh (free, no account needed). Usage statistics (random installation id, GLPI version, server system, scan trigger, fleet size as a range) are sent by default and can be turned off in the settings. Nothing is sent to mlab.sh without a key. GitHub is asked once a day for a new version (can be turned off).
+         </en>
+         <fr>
+Compare les logiciels inventoriés par GLPI Agent à vuln.mlab.sh et affiche les CVE qui touchent vos machines.
+
+- Par machine : quoi mettre à jour et vers quelle version, puis le détail des CVE.
+- Sur tout le parc : toutes les CVE triées par priorité (exploitation connue, puis EPSS, puis CVSS), avec filtres et export.
+- Tickets : un par CVE activement exploitée (CISA KEV), avec les machines touchées. Un suivi indique quand elle est corrigée.
+- En option, avec une clé API mlab.sh : vérifier les liens, adresses, empreintes et pièces jointes d'un ticket, déclarer un incident de sécurité, ouvrir des tickets depuis la surveillance mlab.sh. Certaines de ces fonctions demandent un plan mlab.sh payant.
+
+Services externes : le nom et la version des logiciels inventoriés sont envoyés à vuln.mlab.sh (gratuit, sans compte). Des statistiques d'usage (identifiant d'installation aléatoire, version de GLPI, système du serveur, déclencheur du scan, taille du parc par tranche) sont envoyées par défaut et se désactivent dans les réglages. Rien n'est envoyé à mlab.sh sans clé. GitHub est interrogé une fois par jour pour savoir si une nouvelle version existe (désactivable).
+         </fr>
+      </long>
+   </description>
+   <homepage>https://github.com/mlab-sh/mlab-glpi</homepage>
+   <download>https://github.com/mlab-sh/mlab-glpi/releases</download>
+   <issues>https://github.com/mlab-sh/mlab-glpi/issues</issues>
+   <readme>https://github.com/mlab-sh/mlab-glpi/blob/main/README.md</readme>
+   <authors>
+      <author>mlab</author>
+   </authors>
+   <versions>
+      <version>
+         <num>1.0.1</num>
+         <compatibility>~11.0.0</compatibility>
+         <download_url>https://github.com/mlab-sh/mlab-glpi/releases/download/v1.0.1/mlabvuln-1.0.1.tar.gz</download_url>
+      </version>
+   </versions>
+   <langs>
+      <lang>fr_FR</lang>
+   </langs>
+   <license>MIT</license>
+   <tags>
+      <en>
+         <tag>security</tag>
+         <tag>vulnerability</tag>
+         <tag>inventory</tag>
+      </en>
+      <fr>
+         <tag>sécurité</tag>
+         <tag>vulnérabilité</tag>
+         <tag>inventaire</tag>
+      </fr>
+   </tags>
+   <screenshots>
+      <screenshot>https://raw.githubusercontent.com/mlab-sh/mlab-glpi/main/demo/machine.png</screenshot>
+      <screenshot>https://raw.githubusercontent.com/mlab-sh/mlab-glpi/main/demo/vulnerabilities.png</screenshot>
+      <screenshot>https://raw.githubusercontent.com/mlab-sh/mlab-glpi/main/demo/tickets.png</screenshot>
+      <screenshot>https://raw.githubusercontent.com/mlab-sh/mlab-glpi/main/demo/ticket.png</screenshot>
+   </screenshots>
+</root>

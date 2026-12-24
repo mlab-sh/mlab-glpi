@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `mlabvuln.xml`: listing for the GLPI plugin catalogue. The release archive now contains the licence and the README.
+
 ## 1.0.1
 
 ### Plugin
